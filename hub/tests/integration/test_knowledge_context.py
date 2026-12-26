@@ -53,6 +53,37 @@ async def test_owner_archival_chinese_discovery_and_bounded_long_documents(datab
         assert item["read"]["arguments"]["data"] == {"revision": 1}
 
 
+@pytest.mark.parametrize("discovery", [True, False])
+async def test_staff_history_is_not_shared_knowledge(database, test_user_id, discovery):
+    scene = SceneKnowledge(
+        id=uuid4(), user_id=test_user_id, slug="routing", title="规则分流",
+    )
+    inputs = [
+        ("work", "paseo-echome:conversation:v2:sample"),
+        ("work", "paseo-echome:import:v1:sample"),
+        ("work", "paseo-echome:character:v1"),
+        ("work", "case:network"),
+        ("fact", "paseo-echome:curated"),
+    ]
+    entries = [
+        SceneKnowledgeEntry(
+            id=uuid4(), user_id=test_user_id, scene_id=scene.id, number=number,
+            category=category, content="规则分流", source_ref=ref,
+        )
+        for number, (category, ref) in enumerate(inputs, start=1)
+    ]
+    async with database() as session:
+        session.add(scene)
+        await session.flush()
+        session.add_all(entries)
+        await session.commit()
+        refs = await discover_knowledge_refs(
+            session, user_id=test_user_id, query="规则分流", discovery=discovery,
+        )
+        assert {item["id"] for item in refs} == {str(e.id) for e in entries[3:]}
+        assert (await session.get(SceneKnowledgeEntry, entries[0].id)).status == "active"
+
+
 async def test_scene_owner_project_scope_archival_and_evidence(database, test_user_id):
     now = datetime.now(UTC)
     global_scene = SceneKnowledge(

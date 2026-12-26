@@ -176,6 +176,13 @@ async def test_weak_vectors_require_specific_lexical_support_on_the_recalled_uni
     assert result.trace["weak_vector_only_filtered"] == 2
     assert result.trace["lexical_candidate_count"] == 0
     assert result.trace["lexical_count"] == 1
+    vector_sql, lexical_sql = (
+        str(call.args[0].compile()).split("FROM memories")[0]
+        for call in session.execute.await_args_list[1:]
+    )
+    assert vector_sql.count("memories.embedding") == 1
+    assert "<=>" in vector_sql
+    assert "memories.embedding" not in lexical_sql
     assert result.trace["min_vector_only_score"] == 0.5
 
 

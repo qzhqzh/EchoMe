@@ -237,6 +237,15 @@ def _discovery_match(
     )
 
 
+def _shared_scene_entry(category: Any, source_ref: Any) -> ColumnElement[bool]:
+    """Paseo stores private conversation logs as work entries in global scenes.
+
+    Their global scope is a storage detail, not a request to surface transcripts
+    in another task. Keep ordinary work entries and explicitly curated facts.
+    """
+    return or_(category != "work", source_ref.not_like("paseo-echome:%"))
+
+
 def _overview_requested(query: str) -> bool:
     return bool(re.search(r"了解|概览|总览|介绍|\b(?:overview|background|understand)\b", query, re.I))
 
@@ -474,6 +483,7 @@ async def discover_knowledge_refs(
                     scene.status == "active",
                     entry.status == "active",
                     scene_scope,
+                    _shared_scene_entry(entry.category, entry.source_ref),
                     scene_match,
                 )
                 .order_by(
