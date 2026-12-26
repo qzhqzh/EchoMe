@@ -45,10 +45,19 @@ def handle(raw: bytes, managed_by: str = "echome-v1") -> dict[str, Any]:
             # Bad optional model configuration must not disable the local hook.
             gate = GateSettings()
             model_mode = "off"
+        config = Config.load()
+        if os.getenv("ECHOME_HOOK_PROPOSALS") == "1":
+            try:
+                from echome.core.proposals import capture
+
+                capture(event, config)
+            except Exception:
+                # A rejected draft or busy private inbox must never suppress reads.
+                pass
         return asyncio.run(
             run_hook(
                 event,
-                config=Config.load(),
+                config=config,
                 state_dir=Path.home() / ".echome" / "hook-state",
                 gate=gate,
                 model_mode=model_mode,

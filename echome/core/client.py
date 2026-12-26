@@ -58,6 +58,16 @@ class HubClient:
             resp.raise_for_status()
             return resp.json()
 
+    def resolve_project(self, hint: str) -> str:
+        """Resolve an existing project without implicitly creating one."""
+        with self._client() as client:
+            response = client.post("/api/v1/projects/resolve", json={"hint": hint})
+            response.raise_for_status()
+            project_id = response.json()["project"]["id"]
+            if not isinstance(project_id, str) or not project_id.strip():
+                raise ValueError("No project resolved")
+            return project_id
+
     def get_memory(self, memory_id: str) -> dict[str, Any]:
         """Get a single memory."""
         with self._client() as client:

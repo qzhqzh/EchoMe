@@ -17,6 +17,7 @@ from echome.commands.init import init
 from echome.commands.login import login, logout, whoami
 from echome.commands.market import market_app
 from echome.commands.memories import add_memory, list_memories, search_memories
+from echome.commands.proposal import proposal
 from echome.commands.review import review
 from echome.commands.scenario import scenario_app
 from echome.commands.seed import seed
@@ -229,6 +230,7 @@ app.command("add")(add_memory)
 app.command("search")(search_memories)
 app.command("update")(update)
 app.command("review")(review)
+app.command("proposal")(proposal)
 app.command("clean")(clean)
 app.command("doctor")(doctor)
 app.command("seed")(seed)
