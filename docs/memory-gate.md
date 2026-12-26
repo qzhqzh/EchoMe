@@ -4,7 +4,33 @@
 
 `echome gate decide` 是独立的 shadow 判断入口，支持本地规则、Piccolo、Kev、Laya、Jev，以及 `chat_completions` 兼容服务。
 它只返回建议，不检索 Hub、不创建记忆、不执行建议。
-另有显式安装的 `echome hook` Codex 适配器，负责让新任务进入轻量判断；仅部署模型服务或运行 Gate 不会自动安装它。
+另有显式安装的 `echome hook` Codex 适配器，负责让新任务进入轻量判断。仅部署模型服务或运行 Gate 不会自动安装它。
+
+## 本地记忆提案箱
+
+此功能在 v1.10.0 之后加入源码，适用于 Linux / macOS。先登录 Hub，在仓库根目录运行 `uv run --locked echome proposal list`。成功时返回 JSON 清单，空箱返回 `[]`。以下命令假设已经在这个版本的环境中。
+
+```bash
+printf '%s\n' '项目文档使用短标题' | echome proposal add
+echome proposal list
+echome proposal show "$ID"
+printf '%s\n' '项目文档的章节使用短标题' | echome proposal edit "$ID" --revision "$REV"
+echome proposal show "$ID"
+```
+
+用返回的 `id` 和最新核对过的 `revision` 分别替换 `$ID` 和 `$REV`。清单隐藏正文，查看和编辑会显示正文。修改后旧版本号失效。按审核结论选择一个操作。
+
+```bash
+echome proposal reject "$ID" --revision "$REV"
+echome proposal approve "$ID" --revision "$REV" --project "$EXISTING_PROJECT"
+echome proposal approve "$ID" --revision "$REV" --global
+```
+
+只有 `approve` 会联系 Hub。指定项目时必须能解析到已登记项目。新记录是私有 L1，状态为 `ai_review`，**此时已经参与检索**。相同范围内已有相同正文时复用其 ID，含待处理的 `pending` 记录，原状态不变。同名不同正文、项目解析失败或网络异常时保留草稿，先核对原记录再处理。查重和创建分两步完成，不能保证跨设备并发时只创建一条。
+
+若已安装并信任同版 Codex Hook，可在启动客户端的环境中设置 `ECHOME_HOOK_PROPOSALS=1`。取消该变量并重启客户端即可停止收集。默认关闭。规则只对符合明确长期意图、长度不超过 400 个字符的单行输入尝试留稿，跳过常见敏感内容、临时需求和拒绝记录的表述。规则可能漏判，请在启用前考虑输入内容。遇到占用或写盘失败时放弃本次留稿，读取流程照常进行。
+
+草稿独立保存在 `~/.echome/proposals/` 下，按 Hub 地址和登录令牌的哈希隔离。令牌变更后清单会切换，旧草稿仍在原目录。目录权限为 0700，文件为 0600。文件含**明文短句**、时间、来源类型和工作目录哈希。请勿放入共享盘。无需保留时用 `reject` 移除本地草稿。它不会撤回已经批准的 Hub 记录。
 
 ## 自动读取 Gate 架构基线
 
@@ -210,7 +236,7 @@ uv run python scripts/eval_memory_gate.py \
 | P1 | Codex 客户端入口试点已实现，待实际使用评估 | 可安装、撤销，记录不含正文的决策计数；后续评估有效正文与实际使用，避免把索引交付当成功使用 |
 | P1 | 真实任务人工标注与校准 | 取得调用覆盖率、漏读/误提案、额外延迟，比较规则基线与模型；用新的留出集复核 |
 | P2 | 小范围自动读取 | 保留显式读取与故障兜底；按项目/任务身份复用缓存；可一键退回规则 |
-| P2 | 独立记忆提案箱 | 去重、关联来源、旧事实更正、反馈分流、敏感检查；审核后才入库 |
+| P2 | 本地记忆提案箱已实现 | 同目录去重、来源标记、敏感检查和版本复核已实现。旧事实冲突保留待审，尚未自动合并 |
 | P3 | 有条件的受控写入 | 按验收结果逐类开放，保留可撤销记录与审计 |
 
 客户端入口必须通过其实际支持的 Hook 或外层启动器接入；只在 Hub 或 MCP 内增加模型，无法发现客户端从未发起的任务。当前仅实现本地 Codex 适配，其他客户端需分别接入并验收，不因 MCP 更新而自动生效。

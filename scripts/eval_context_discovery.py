@@ -15,12 +15,16 @@ import json
 import math
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from urllib.parse import quote
 from uuid import UUID
 
@@ -37,6 +41,39 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _archive_path(path: Path) -> Path:
+    if not path.exists() and path.suffix == ".jsonl":
+        compressed = path.with_suffix(".jsonl.zst")
+        if compressed.is_file():
+            return compressed
+    return path
+
+
+@contextmanager
+def _open_messages(path: Path) -> Iterator[IO[str]]:
+    """Stream just as far as the selected line, without unpacking a private archive."""
+    if path.suffix != ".zst":
+        with path.open(encoding="utf-8") as stream:
+            yield stream
+        return
+    zstd = shutil.which("zstd")
+    if zstd is None:
+        raise ValueError("Reading a .zst archive requires the zstd command")
+    with subprocess.Popen(
+        [zstd, "-dq", "--stdout", "--", str(path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        encoding="utf-8",
+    ) as process:
+        assert process.stdout is not None
+        try:
+            yield process.stdout
+        finally:
+            # The caller validates the exact user message hash and returns early.
+            if process.poll() is None:
+                process.terminate()
+
+
 def source_prompt(case: dict[str, Any]) -> str:
     """Only read the selected native user message, never model reasoning."""
     if case.get("kind") == "synthetic":
@@ -45,7 +82,7 @@ def source_prompt(case: dict[str, Any]) -> str:
             raise ValueError("Synthetic query is empty, oversized or sensitive")
         return text
     source = case["source"]
-    path = Path(source["path"])
+    path = _archive_path(Path(source["path"]))
     if not path.exists():
         # Archiving can move the rollout during a long evaluation. Resolve the
         # same native thread, then still require the exact reviewed line hash.
@@ -60,9 +97,10 @@ def source_prompt(case: dict[str, Any]) -> str:
             ).fetchone()
         if row is None:
             raise ValueError("Native thread cannot be resolved")
-        path = Path(row[0])
+        path = _archive_path(Path(row[0]))
+    if str(path) != source["path"]:
         source["resolved_path"] = str(path)
-    with path.open() as stream:
+    with _open_messages(path) as stream:
         for number, line in enumerate(stream, 1):
             if number != source["line"]:
                 continue
@@ -169,6 +207,14 @@ async def expand_reference(client: httpx.AsyncClient, ref: dict[str, Any]) -> di
 
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     checks = [check for row in rows for check in row.get("known_useful_checks", [])]
+    negatives = [
+        row
+        for row in rows
+        if row.get("expect_no_knowledge")
+        and row.get("knowledge_lookup") == "completed"
+        and not row.get("error")
+    ]
+    expanded = [item for row in rows for item in row.get("expansions", [])]
     return {
         "cases": len(rows),
         "errors": sum(bool(row.get("error")) for row in rows),
@@ -176,6 +222,15 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "empty_cases": sum(not row.get("references") and not row.get("error") for row in rows),
         "known_useful_groups": len(checks),
         "known_useful_groups_found": sum(check["found"] for check in checks),
+        "known_useful_groups_missed": sum(not check["found"] for check in checks),
+        "expected_empty_knowledge_cases": len(negatives),
+        "knowledge_unavailable": sum(row.get("knowledge_lookup") == "unavailable" for row in rows),
+        "unexpected_knowledge_cases": sum(
+            any(ref["collection"] == "knowledge_refs" for ref in row["references"])
+            for row in negatives
+        ),
+        "expansions_attempted": len(expanded),
+        "expansions_succeeded": sum(item["ok"] for item in expanded),
         "latency_p50_ms": percentile([row["latency_ms"] for row in rows], 0.5),
         "latency_p95_ms": percentile([row["latency_ms"] for row in rows], 0.95),
         "output_bytes": sum(row.get("response_bytes", 0) for row in rows),
@@ -229,7 +284,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 "output_mode": "compact",
                 "max_output_tokens": 10000,
                 "token_budget": 3000,
-                "limit": 3,
+                "limit": args.limit,
             }
             if args.mode == "candidate":
                 from echome.core.hook_project import local_project_hints
@@ -237,7 +292,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 body = {
                     "task": prompt,
                     "project_hint": case["cwd"],
-                    "limit": 3,
+                    "limit": args.limit,
                     "max_output_tokens": 10000,
                     "project_hints": local_project_hints(case["cwd"]),
                 }
@@ -249,6 +304,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 "query_sha256": digest(prompt),
                 "query_chars": len(prompt),
                 "known_useful_checks": [],
+                "expect_no_knowledge": case.get("expect_no_knowledge") is True,
             }
             started = time.monotonic()
             try:
@@ -259,6 +315,8 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 payload = response.json()
                 if payload.get("error"):
                     row["error"] = payload["error"].get("code", "hub_error")
+                row["knowledge_lookup"] = payload.get("runtime", {}).get("knowledge_lookup")
+                row["vector_available"] = payload.get("runtime", {}).get("vector_available")
                 row["references"] = references(payload)
                 from echome.core.task_hook import _context_index, _hook_output
 
@@ -341,6 +399,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
         ),
         "manifest_sha256": digest(args.manifest.read_text()),
         "endpoint": args.endpoint,
+        "limit": args.limit,
         "summary": summarize(rows),
         "cases": rows,
         "limits": [
@@ -360,12 +419,17 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mode", choices=("baseline", "candidate"), required=True)
     parser.add_argument("--base-url")
-    parser.add_argument("--endpoint", default="/api/v1/context")
+    parser.add_argument("--endpoint", help="Optional explicit check of the mode's Hub path")
+    parser.add_argument("--limit", type=int, choices=range(1, 6), default=3)
     parser.add_argument("--case", action="append")
     parser.add_argument("--expand-known", action="store_true")
     parser.add_argument("--expansion-base-url")
     parser.add_argument("--compare-projection-snapshot", type=Path)
     args = parser.parse_args()
+    expected = "/api/v1/context/discovery" if args.mode == "candidate" else "/api/v1/context"
+    if args.endpoint is not None and args.endpoint != expected:
+        parser.error(f"{args.mode} requires {expected}")
+    args.endpoint = expected
     report = asyncio.run(evaluate(args))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

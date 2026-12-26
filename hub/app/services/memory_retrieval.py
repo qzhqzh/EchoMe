@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy import String, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.models.memory import Memory
 from app.services.content_safety import find_sensitive_content
@@ -301,6 +302,9 @@ async def retrieve_memories(
                 Memory,
                 Memory.embedding.cosine_distance(query_embedding).label("distance"),
             )
+            # PostgreSQL computes the distance. Neither branch needs to transfer
+            # or decode the 1,024 floats for every candidate in the union.
+            .options(defer(Memory.embedding))
             .where(*filters, Memory.embedding.isnot(None))
             .order_by("distance")
             .limit(max(limit * 3, 10))
@@ -325,6 +329,7 @@ async def retrieve_memories(
         )
         lexical_query = (
             select(Memory)
+            .options(defer(Memory.embedding))
             .where(
                 *filters,
                 or_(

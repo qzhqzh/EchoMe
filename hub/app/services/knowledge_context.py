@@ -1,6 +1,7 @@
 """Small discovery references; snippets never become verified facts or constraints."""
 
 import re
+from collections.abc import Callable
 from itertools import combinations
 from typing import Any
 
@@ -68,6 +69,16 @@ _INDEX_OPERATIONS = {
     "安装", "部署", "更新", "发布", "测试", "配置", "路径", "文档", "说明", "使用",
     "默认", "支持", "直接", "相关", "最新", "操作", "目录", "文件", "版本", "下载",
 }
+# These phrases describe work that many unrelated documents happen to mention.
+# Match adjacent words together so fragments of “继续推进” and “保存到文件” do not
+# become separate topics. Quantities differ from bare device or issue numbers.
+_SHARED_ACTION_SPAN = re.compile(
+    r"(?:(?:继续|推进|开发|完全|进行|处理|修改|保存|选择|提供|代码|文件|方式|到|里|中)"
+    r"|(?<![a-z0-9_])(?:continue|proceed|develop(?:ing)?|sav(?:e|ing)|select|choose|code|files?)"
+    r"(?![a-z0-9_])"
+    r"|(?<![a-z0-9_#.-])\d+\s*(?:条|个|项|份|次|行|页|件|套|种|(?:records?|items?|files?)\b))+",
+    re.I,
+)
 
 
 def _tokens(query: str) -> list[str]:
@@ -151,7 +162,10 @@ def _direct_tokens(query: str, tokens: list[str]) -> list[str]:
     ]
 
 
-def _entry_rank(content: Any, tokens: list[str], *, weight_identifiers: bool = True) -> Any:
+def _entry_rank(
+    content: Any, tokens: list[str], *, weight_identifiers: bool = True,
+    term_match: Callable[[Any, str], Any] = _term_match,
+) -> Any:
     """Count independent content matches, preferring explicitly named identifiers."""
     terms = list(dict.fromkeys(tokens))
     signals = []
@@ -159,9 +173,9 @@ def _entry_rank(content: Any, tokens: list[str], *, weight_identifiers: bool = T
         # Suppress overlapping n-grams only if their containing term also
         # matches this entry. A longer query phrase need not occur verbatim.
         containing = [other for other in terms if token != other and token in other]
-        match = _term_match(content, token)
+        match = term_match(content, token)
         if containing:
-            match = and_(match, not_(or_(*(_term_match(content, other) for other in containing))))
+            match = and_(match, not_(or_(*(term_match(content, other) for other in containing))))
         weight = 3 if weight_identifiers and any(character.isdigit() for character in token) else 1
         signals.append(case((match, weight), else_=0))
     return sum(signals) if signals else literal(0)
@@ -169,18 +183,32 @@ def _entry_rank(content: Any, tokens: list[str], *, weight_identifiers: bool = T
 
 def _discovery_match(
     title: Any, aliases: Any, body: Any, query: str, tokens: list[str],
+    *, same_project: ColumnElement[bool] | None = None,
 ) -> tuple[Any, Any, Any, Any]:
     """Unsolicited indexes need a topic, not one incidental operational phrase."""
     from app.services.discovery_query import discovery_named_terms
 
-    named = discovery_named_terms(query)
+    named = [term for term in discovery_named_terms(query) if not _SHARED_ACTION_SPAN.fullmatch(term)]
     direct = [token for token in _direct_tokens(query, tokens) if token not in _INDEX_OPERATIONS]
     if named:
         direct = [token for token in direct if not token.isascii() or token in named or token.isdigit()]
-    title_match = or_(False, *(_term_match(title, token) for token in direct))
-    alias_match = or_(False, *(_term_match(aliases, token) for token in direct))
-    body_count = _entry_rank(body, direct, weight_identifiers=False)
-    body_rank = _entry_rank(body, direct)
+    spans = _SHARED_ACTION_SPAN.findall(query.lower())
+    remaining = set(_direct_tokens(_SHARED_ACTION_SPAN.sub(" ", query), direct))
+    scoped_only = {
+        term for term in direct
+        if term not in remaining and any(term in span for span in spans)
+    }
+    if same_project is None:
+        direct = [term for term in direct if term not in scoped_only]
+
+    def matches(field: Any, term: str) -> Any:
+        hit = _term_match(field, term)
+        return and_(same_project, hit) if same_project is not None and term in scoped_only else hit
+
+    title_match = or_(False, *(matches(title, token) for token in direct))
+    alias_match = or_(False, *(matches(aliases, token) for token in direct))
+    body_count = _entry_rank(body, direct, weight_identifiers=False, term_match=matches)
+    body_rank = _entry_rank(body, direct, term_match=matches)
     body_match = body_count >= 2
     if named:
         named_match = or_(*(_term_match(body, token) for token in named))
@@ -193,12 +221,12 @@ def _discovery_match(
         # A concrete Chinese topic (e.g. 家庭网络) remains useful background even
         # when its overview does not repeat every newly mentioned tool name.
         chinese_topics = [token for token in direct if not token.isascii() and len(token) >= 4]
-        title_topic = or_(False, *(_term_match(title, token) for token in [*named, *chinese_topics]))
-        alias_topic = or_(False, *(_term_match(aliases, token) for token in [*named, *chinese_topics]))
+        title_topic = or_(False, *(matches(title, token) for token in [*named, *chinese_topics]))
+        alias_topic = or_(False, *(matches(aliases, token) for token in [*named, *chinese_topics]))
         title_match = and_(title_match, or_(title_topic, named_match))
         alias_match = and_(alias_match, or_(alias_topic, named_match))
     identifiers = [token for token in direct if token.isdigit() and len(token) >= 3]
-    identifier_match = or_(False, *(_term_match(body, token) for token in identifiers))
+    identifier_match = or_(False, *(matches(body, token) for token in identifiers))
     body_match = or_(body_match, identifier_match)
     rank = case((title_match, 5), (alias_match, 4), (body_match, 2), else_=0)
     return (
@@ -207,6 +235,15 @@ def _discovery_match(
         body_rank,
         title_match,
     )
+
+
+def _shared_scene_entry(category: Any, source_ref: Any) -> ColumnElement[bool]:
+    """Paseo stores private conversation logs as work entries in global scenes.
+
+    Their global scope is a storage detail, not a request to surface transcripts
+    in another task. Keep ordinary work entries and explicitly curated facts.
+    """
+    return or_(category != "work", source_ref.not_like("paseo-echome:%"))
 
 
 def _overview_requested(query: str) -> bool:
@@ -416,6 +453,7 @@ async def discover_knowledge_refs(
     if discovery:
         scene_match, scene_rank, entry_rank, _ = _discovery_match(
             scene_title, scene.aliases.cast(Text), entry.content, query, tokens,
+            same_project=scene.project_id.is_not_distinct_from(project_id) if project_id else None,
         )
     scene_scope: ColumnElement[bool] = scene.project_id.is_(None)
     if project_id:
@@ -445,6 +483,7 @@ async def discover_knowledge_refs(
                     scene.status == "active",
                     entry.status == "active",
                     scene_scope,
+                    _shared_scene_entry(entry.category, entry.source_ref),
                     scene_match,
                 )
                 .order_by(
