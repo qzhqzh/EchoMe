@@ -261,6 +261,14 @@ async def test_auto_knowledge_diversity_preserves_dispute_warning_and_revision()
         ("FlClash 配置", "家庭网络", "该设备使用 FlClash 接入。", True),
         ("FlClash VPN 掉线", "工具说明", "Windows 安装说明。", False),
         ("排查 243 掉线", "网络设备", "设备 243 的归属和接入情况。", True),
+        ("核对设备 243，再保存 243 条记录", "网络设备", "设备 243 的归属。", True),
+        ("保存 243 条记录", "设备台账", "设备 243 的归属。", False),
+        ("把这 56 条修改前的备份保存到文件里", "VPS 订阅", "一条修改与备份说明。", False),
+        ("把备份保存到文件里", "鲸鱼脚本保存", "仅记录模型导出。", False),
+        ("复刻模板的处理方式", "工单模板", "模板的渲染说明。", True),
+        ("检查选择器", "CSS 选择器", "页面调试。", True),
+        ("continue developing tickets", "Network notes", "We continue developing.", False),
+        ("continue with FlClash", "接入说明", "使用 FlClash 接入。", True),
     ],
 )
 def test_auto_topic_admission_uses_independent_evidence_without_losing_named_tools(
@@ -269,7 +277,20 @@ def test_auto_topic_admission_uses_independent_evidence_without_losing_named_too
     matched, _, _, _ = _discovery_match(
         literal(title), literal(""), literal(body), query, discovery_query_tokens(query)[:24],
     )
+    assert _evaluate_match(matched) is expected
 
+
+@pytest.mark.parametrize("same_project", [False, True])
+def test_weak_terms_need_project_evidence(same_project: bool) -> None:
+    query = "继续推进工单开发"
+    matched, _, _, _ = _discovery_match(
+        literal("运行记录"), literal(""), literal("继续开发。"), query,
+        discovery_query_tokens(query)[:24], same_project=literal(same_project),
+    )
+    assert _evaluate_match(matched) is same_project
+
+
+def _evaluate_match(matched: Any) -> bool:
     def sqlite_regex(node: Any) -> Any:
         if isinstance(node, BinaryExpression) and getattr(node.operator, "opstring", None) == "~*":
             return func.pg_regex(node.left, node.right)
@@ -287,8 +308,9 @@ def test_auto_topic_admission_uses_independent_evidence_without_losing_named_too
                 value or "", re.I,
             )),
         )
-        assert bool(connection.scalar(select(expression))) is expected
+        result = bool(connection.scalar(select(expression)))
     engine.dispose()
+    return result
 
 
 @pytest.mark.asyncio
