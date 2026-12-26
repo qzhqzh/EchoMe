@@ -214,6 +214,13 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         and row.get("knowledge_lookup") == "completed"
         and not row.get("error")
     ]
+    memory_negatives = [
+        row
+        for row in rows
+        if row.get("expect_no_memory")
+        and row.get("vector_available") is True
+        and not row.get("error")
+    ]
     expanded = [item for row in rows for item in row.get("expansions", [])]
     return {
         "cases": len(rows),
@@ -224,6 +231,11 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "known_useful_groups_found": sum(check["found"] for check in checks),
         "known_useful_groups_missed": sum(not check["found"] for check in checks),
         "expected_empty_knowledge_cases": len(negatives),
+        "expected_empty_memory_cases": len(memory_negatives),
+        "unexpected_memory_cases": sum(
+            any(ref["collection"] in {"memory_index", "memories"} for ref in row["references"])
+            for row in memory_negatives
+        ),
         "knowledge_unavailable": sum(row.get("knowledge_lookup") == "unavailable" for row in rows),
         "unexpected_knowledge_cases": sum(
             any(ref["collection"] == "knowledge_refs" for ref in row["references"])
@@ -296,6 +308,8 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                     "max_output_tokens": 10000,
                     "project_hints": local_project_hints(case["cwd"]),
                 }
+                if args.adaptive_limit is not None:
+                    body["adaptive_limit"] = args.adaptive_limit
             row: dict[str, Any] = {
                 "id": case["id"],
                 "kind": case.get("kind", "real"),
@@ -305,6 +319,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                 "query_chars": len(prompt),
                 "known_useful_checks": [],
                 "expect_no_knowledge": case.get("expect_no_knowledge") is True,
+                "expect_no_memory": case.get("expect_no_memory") is True,
             }
             started = time.monotonic()
             try:
@@ -317,6 +332,14 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
                     row["error"] = payload["error"].get("code", "hub_error")
                 row["knowledge_lookup"] = payload.get("runtime", {}).get("knowledge_lookup")
                 row["vector_available"] = payload.get("runtime", {}).get("vector_available")
+                runtime = payload.get("runtime", {})
+                if (
+                    args.adaptive_limit is not None
+                    and not row.get("error")
+                    and runtime.get("recall_mode") != "explicit"
+                    and runtime.get("adaptive_limit") != args.adaptive_limit
+                ):
+                    row["error"] = "adaptive_limit_not_acknowledged"
                 row["references"] = references(payload)
                 from echome.core.task_hook import _context_index, _hook_output
 
@@ -400,6 +423,7 @@ async def evaluate(args: argparse.Namespace) -> dict[str, Any]:
         "manifest_sha256": digest(args.manifest.read_text()),
         "endpoint": args.endpoint,
         "limit": args.limit,
+        "adaptive_limit": args.adaptive_limit,
         "summary": summarize(rows),
         "cases": rows,
         "limits": [
@@ -421,11 +445,16 @@ def main() -> None:
     parser.add_argument("--base-url")
     parser.add_argument("--endpoint", help="Optional explicit check of the mode's Hub path")
     parser.add_argument("--limit", type=int, choices=range(1, 6), default=3)
+    parser.add_argument("--adaptive-limit", type=int, choices=range(1, 6))
     parser.add_argument("--case", action="append")
     parser.add_argument("--expand-known", action="store_true")
     parser.add_argument("--expansion-base-url")
     parser.add_argument("--compare-projection-snapshot", type=Path)
     args = parser.parse_args()
+    if args.adaptive_limit is not None and (
+        args.mode != "candidate" or args.adaptive_limit < args.limit
+    ):
+        parser.error("--adaptive-limit requires candidate mode and must be at least --limit")
     expected = "/api/v1/context/discovery" if args.mode == "candidate" else "/api/v1/context"
     if args.endpoint is not None and args.endpoint != expected:
         parser.error(f"{args.mode} requires {expected}")

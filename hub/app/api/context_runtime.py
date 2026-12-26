@@ -640,10 +640,16 @@ async def get_context_discovery(
         "vector_available": trace.get("vector_available", False),
         "knowledge_lookup": trace.get("knowledge_lookup", {}).get("status"),
     }
+    if body.adaptive_limit is not None and context["runtime"]["recall_mode"] == "automatic":
+        context["runtime"]["adaptive_limit"] = body.adaptive_limit
     # Drop only entire optional references, never source text or hard rules.
     output = account_output(context, body.max_output_tokens)
-    for key in ("knowledge_refs", "memory_index"):
-        while output["output_usage"]["tokens_upper_bound"] > body.max_output_tokens and output[key]:
+    # An optional related memory must not displace a knowledge reference.
+    for key, keep in (("memory_index", body.limit), ("knowledge_refs", 0), ("memory_index", 0)):
+        while (
+            output["output_usage"]["tokens_upper_bound"] > body.max_output_tokens
+            and len(output[key]) > keep
+        ):
             output[key].pop()
             output.setdefault("omitted_counts", {})[key] = (
                 output.get("omitted_counts", {}).get(key, 0) + 1

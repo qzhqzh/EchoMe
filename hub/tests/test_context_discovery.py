@@ -187,7 +187,7 @@ async def test_discovery_retrieval_sql_enforces_owner_global_project_and_exclusi
 
     await retrieve_memories(
         session, user_id=OWNER, query="OKBOX customer migration", limit=3,
-        project_scope_ids=["owner/okbox", "legacy-okb"], discovery=True,
+        project_scope_ids=["owner/okbox", "legacy-okb"], discovery=True, adaptive_limit=4,
     )
 
     # Both candidate counting and the actual retrieval must preserve the same
@@ -225,6 +225,37 @@ async def test_optional_knowledge_failure_keeps_the_memory_index_available(
     assert output["knowledge_refs"] == []
     assert output["runtime"]["knowledge_lookup"] == "unavailable"
     assert any("unavailable" in warning for warning in output["unknowns"])
+    _no_writes(session)
+
+
+@pytest.mark.parametrize("ceiling", [0, 2, 6])
+def test_adaptive_ceiling_cannot_shrink_the_base_or_exceed_five(ceiling: int) -> None:
+    with pytest.raises(ValueError):
+        ContextDiscoveryRequest(task="Topic", limit=3, adaptive_limit=ceiling)
+
+
+@pytest.mark.asyncio
+async def test_optional_memory_yields_to_knowledge_before_budget_trimming(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary, retrieval, _ = _stub_candidates(monkeypatch)
+    extra = _memory("可选补充" * 250)
+    retrieval.return_value.items.append(RankedMemory(extra, 0.7))
+    monkeypatch.setattr(
+        "app.api.context_runtime.discover_knowledge_refs",
+        AsyncMock(return_value=[{"id": "retained", "title": "policy", "warning": "review"}]),
+    )
+    session = _session()
+    output = await get_context_discovery(
+        ContextDiscoveryRequest(task="Upgrade", limit=1, adaptive_limit=2, max_output_tokens=1900),
+        session, OWNER,
+    )
+    assert retrieval.await_args.kwargs["adaptive_limit"] == 2
+    assert output["runtime"]["adaptive_limit"] == 2
+    assert [item["id"] for item in output["memory_index"]] == [str(primary.id)]
+    assert output["knowledge_refs"][0]["warning"] == "review"
+    assert output["omitted_counts"] == {"memory_index": 1}
+    assert measure_output(output) <= 1900
     _no_writes(session)
 
 
