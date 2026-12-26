@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import secrets
+import shlex
 import socket
 import subprocess
 import sys
@@ -287,9 +288,21 @@ def main() -> None:
                 verify(root, url, env, args.benchmark, args.example)
                 if args.serve:
                     print(f"Synthetic only. {url}/health  Stop with Ctrl+C.", flush=True)
+                    # Do not inherit the caller's real Hub URL, profile or token.
                     print(
-                        f"HOME={root}/home ECHOME_ARCHIVE_PROFILE={root}/profiles/reader.json "
-                        f"{Path(sys.executable).parent}/echome mcp serve",
+                        shlex.join(
+                            [
+                                "env",
+                                "-i",
+                                "PYTHONUTF8=1",
+                                f"HOME={root}/home",
+                                "ECHOME_MCP_PROFILE=core",
+                                f"ECHOME_ARCHIVE_PROFILE={root}/profiles/reader.json",
+                                str(Path(sys.executable).parent / "echome"),
+                                "mcp",
+                                "serve",
+                            ]
+                        ),
                         flush=True,
                     )
                     server.wait()
