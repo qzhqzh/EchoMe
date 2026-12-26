@@ -16,6 +16,7 @@ _PRIVATE_NETWORKS = (
 _SECRET_PATTERNS = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
+        r"(?:eca_|ek_agent_)[A-Za-z0-9_-]{24,}",
         r"-----BEGIN(?: [A-Z0-9]+)* PRIVATE KEY-----",
         r"\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}"
         r"|github_pat_[A-Za-z0-9_]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}"

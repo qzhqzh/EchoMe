@@ -13,7 +13,9 @@ EchoMe 是一个面向 AI Agent 的**个人记忆与项目上下文层**。它�
 
 当前稳定版本为 **v1.10.0**，包含 Trusted Context Policy、Sleep v2 和策略校准门禁；
 生产策略默认仍保持 shadow，不会由 readiness 自动开启 enforce。
-当前源码 Alembic head 为 `021`。本机生产实例已在 2026-12-26 验证为 `021`，其他部署仍需通过 runtime health 核对迁移状态。
+当前源码 Alembic head 为 `022`。本机生产实例已在 2026-12-26 验证为 `021`，其他部署仍需通过 runtime health 核对迁移状态。
+
+主线新增[个人数字档案](docs/personal-archive.md)，支持在独立授权下从无项目的聊天、工作日志和文档查到原话、事件与后续更正。默认关闭。可先用[合成样本验收](docs/evals/archive-20261226.md)，无需接入私人资料。
 
 ## 核心架构
 
@@ -235,7 +237,7 @@ Web Console 的预构建静态文件也以 [`echome-web`](https://www.npmjs.com/
 ## 数据安全原则
 
 - PostgreSQL + pgvector 是唯一权威服务端数据层。
-- 数据库迁移采用 Alembic。本机已验证生产 schema revision 为 `021`，当前源码 Alembic head 为 `021`，后续迁移继续保持 additive-only。
+- 数据库迁移采用 Alembic。本机已验证生产 schema revision 为 `021`，当前源码 Alembic head 为 `022`，后续迁移继续保持 additive-only。
 - archived 和 deprecated 记忆不会作为当前有效事实参与默认检索。
 - Sleep、项目重关联和约束复核采用 `proposal → validate → apply`。
 - 原始记忆、制品版本、约束版本、事件和关系证据不被静默删除。

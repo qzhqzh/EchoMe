@@ -1,5 +1,12 @@
 """SQLAlchemy models."""
 
+from app.models.archive import (
+    ArchiveAudit,
+    ArchiveBlob,
+    ArchiveNotice,
+    ArchivePassage,
+    ArchiveVersion,
+)
 from app.models.knowledge import (  # noqa: F401 -- register knowledge tables in metadata
     KnowledgeAgentToken,
     KnowledgeAsset,
@@ -33,6 +40,11 @@ from app.models.scene_knowledge import SceneKnowledge, SceneKnowledgeChange, Sce
 from app.models.user import User
 
 __all__ = [
+    "ArchiveAudit",
+    "ArchiveBlob",
+    "ArchiveNotice",
+    "ArchivePassage",
+    "ArchiveVersion",
     "ArtifactChunk",
     "AutomationProposalRun",
     "Base",

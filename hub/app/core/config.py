@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     knowledge_review_key: str = ""
     knowledge_storage_path: str = "./data/knowledge-assets"
 
+    # A private, opt-in namespace. Neither the Hub bearer nor a project grants access.
+    archive_grants_file: str = ""
+    archive_embeddings_enabled: bool = False
+
     # Limits
     l0_max_tokens: int = 1500
     l0_max_count: int = 20

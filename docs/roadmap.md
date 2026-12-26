@@ -1,5 +1,7 @@
 # EchoMe 开发路线图
 
+个人数字档案已实现首批隔离开发路径。按[档案契约](personal-archive.md)验证聊天、日志、文档、跨来源事件、时态事实、成员摘要和便携恢复。详见[对照结果](evals/archive-20261226.md)。下一步为限定来源与独立身份的真实试点。暂未开放自动采集、实名成员配置或生产迁移。
+
 **v1.10.0 之后的主线改进**包括知识工作台首版，覆盖项目/问题、独立知识与关系、Page、证据、审核刷卡、实际成果与跨会话 MCP 复用。验收与已知边界见 [实施契约](knowledge-workbench.md)。
 
 > v1.4、v1.7 和 v1.8 的历史记录分别见
@@ -13,7 +15,7 @@
 EchoMe 已进入 v1.10.0 发布后的维护与能力完善阶段。稳定包、主线源码和运行实例需要分别核对。
 
 - **当前稳定版本**：`echome v1.10.0`；版本记录见 [GitHub Releases](https://github.com/qzhqzh/EchoMe/releases)
-- **已验证本机生产 schema** 为 revision `021`（2026-12-26）。当前源码 Alembic head 为 `021`，其他部署须通过 runtime health 核实
+- **已验证本机生产 schema** 为 revision `021`（2026-12-26）。当前源码 Alembic head 为 `022`，其他部署须通过 runtime health 核实
 - **源码能力契约**：`echome.capabilities.v13`；新安装显式使用 `core` profile，共 20 个工具；未设置 profile 的历史客户端保留 `full`
 - **当前策略状态**：Context Policy 默认 shadow；readiness 只判断 canary 资格，不能自动开启 enforce
 - **Hub**：认证与多用户隔离、Memory CRUD/混合检索、项目身份与 workspace 组合、sync/render、review、market、admin、embedding 和 rate limit

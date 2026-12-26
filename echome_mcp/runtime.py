@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from echome_mcp import __version__
 from echome_mcp.hub_client import MCPHubClient
 from echome_mcp.profiles import current_profile
+from echome_mcp.tools.archive import member_hints
 
 ERROR_SCHEMA_VERSION = "echome.error.v1"
 CONTEXT_SCHEMA_VERSION = "echome.context.v1"
@@ -369,6 +370,7 @@ async def echome_context(
             else None
         )
         if cached is not None:
+            cached.pop("archive_notices", None)
             runtime = cached.setdefault("runtime", {})
             runtime.update(
                 {
@@ -387,6 +389,7 @@ async def echome_context(
             }
             return serialize(cached)
         return serialize(failure)
+    context.pop("archive_notices", None)
     runtime = context.get("runtime") if isinstance(context, dict) else None
     resolution_required = (
         bool(runtime.get("resolution_required")) if isinstance(runtime, dict) else False
@@ -394,6 +397,13 @@ async def echome_context(
     if not resolution_required:
         with suppress(OSError, TypeError):
             _write_cache(payload, context, cache_namespace, cache_encryption_key)
+        if not (as_of or valid_at or context.get("error") or (runtime or {}).get("degraded")):
+            hints = await member_hints(task)
+            if hints:
+                # Add only to this response, after the normal cache has been written.
+                output = serialize({**context, "archive_notices": hints})
+                if output_mode != "compact" or not json.loads(output).get("error"):
+                    return output
     return serialize(context)
 
 

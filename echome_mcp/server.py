@@ -33,6 +33,7 @@ from echome_mcp.runtime import (
     echome_runtime_health,
     error_contract,
 )
+from echome_mcp.tools.archive import archive_call, archive_tools, stdio_archive
 from echome_mcp.tools.browse import echome_browse_memories, echome_search_summary
 from echome_mcp.tools.capabilities import (
     capabilities_json,
@@ -1565,8 +1566,8 @@ async def list_tools() -> list[Tool]:
         ),
     ]
     if current_profile() == "core":
-        return [tool for tool in tools if tool.name in CORE_TOOL_NAMES]
-    return tools
+        tools = [tool for tool in tools if tool.name in CORE_TOOL_NAMES]
+    return tools + archive_tools()
 
 
 @server.list_prompts()
@@ -1637,6 +1638,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> CallToolResult:
     try:
         if name == "echome_capabilities":
             result = await echome_capabilities(format=arguments.get("format", "json"))
+        elif name in {"echome_archive_read", "echome_archive_ack"}:
+            result = await archive_call(name, arguments)
         elif name == "echome_knowledge_read":
             result = await echome_knowledge_read(action=arguments["action"], record_id=arguments.get("record_id"), data=arguments.get("data"), view=arguments.get("view", "full"))
         elif name == "echome_knowledge_write":
@@ -1998,8 +2001,9 @@ def run_server(
 
 async def _run_stdio() -> None:
     """Run server in stdio mode."""
-    async with stdio_server() as (read_stream, write_stream):
-        await server.run(read_stream, write_stream, server.create_initialization_options())
+    with stdio_archive():
+        async with stdio_server() as (read_stream, write_stream):
+            await server.run(read_stream, write_stream, server.create_initialization_options())
 
 
 def _create_streamable_http_app() -> Starlette:

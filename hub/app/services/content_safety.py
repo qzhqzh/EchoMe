@@ -18,6 +18,7 @@ PRIVATE_KEY_MARKERS = (
     "-----BEGIN " "OPENSSH PRIVATE KEY-----",
     "-----BEGIN " "EC PRIVATE KEY-----",
 )
+ECHOME_TOKEN_PATTERN = re.compile(r"(?:eca_|ek_agent_)[A-Za-z0-9_-]{24,}")
 TOKEN_PATTERNS = (
     ("github_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
     ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -95,6 +96,11 @@ def _looks_like_secret(value: str) -> bool:
 def find_sensitive_content(text: str) -> list[dict[str, Any]]:
     """Return finding metadata without ever echoing the matched credential value."""
     findings: list[dict[str, Any]] = []
+    # A local opaque grant can itself contain a string such as "xxx". Do not
+    # exempt it as a documentation placeholder or require a Latin word boundary.
+    grant = ECHOME_TOKEN_PATTERN.search(text)
+    if grant:
+        findings.append({"kind": "echome_token", "line": _line_number(text, grant.start())})
     for marker in PRIVATE_KEY_MARKERS:
         offset = text.find(marker)
         if offset >= 0:

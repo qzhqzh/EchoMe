@@ -9,6 +9,7 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 
+from echome.commands.archive import archive_app
 from echome.commands.clean import clean
 from echome.commands.doctor import doctor
 from echome.commands.gate import gate_app
@@ -251,6 +252,7 @@ app.command("eject")(eject)
 
 # Market subcommand group
 app.add_typer(market_app, name="market")
+app.add_typer(archive_app, name="archive")
 
 # Memory Sleep subcommand group
 app.add_typer(sleep_app, name="sleep")

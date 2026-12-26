@@ -1,5 +1,7 @@
 # EchoMe Hub REST API 规范
 
+源码 schema `022` 新增 `POST /api/v1/archive/{operation}`。个人档案凭据与普通 Hub 登录分离，默认关闭。操作、请求、证据引用、按成员授权、停用和恢复见[个人档案契约](personal-archive.md)。
+
 新增 `/api/v1/knowledge` 接口，字段、路径、版本保护和审核凭据见 [知识工作台契约](knowledge-workbench.md)。完整字段由认证后的 `GET /api/v1/knowledge/schema` 提供，此模块需要 Hub schema `021`。
 
 ## 1. 概览
