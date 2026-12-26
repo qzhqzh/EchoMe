@@ -209,7 +209,11 @@ async def test_export_directory_verifies_versions_and_roundtrips_without_a_hub(
     root = tmp_path / "preserved"
     assert unpack(a, root, info["sha256"])["records"] == 1
     assert (root / "attachments" / (digest(raw) + ".bin")).read_bytes() == raw
-    assert len(list((root / "views").glob("*.json"))) == 6
+    key = snapshot["record"]["key"]
+    assert json.loads((root / "views" / "unassigned.json").read_text()) == [key]
+    assert json.loads((root / "views" / "history.json").read_text()) == {
+        key: {"1": "versions/000000000001.json"}
+    }
     assert "青禾" in (root / "views" / "people.json").read_text()
     repack(root, b, info["sha256"])
     assert b.read_bytes() == a.read_bytes()
@@ -225,3 +229,36 @@ async def test_export_directory_verifies_versions_and_roundtrips_without_a_hub(
     with pytest.raises(ArchiveError):
         await restore_archive(owner, a, info["sha256"])
     assert calls == ["export"]
+
+
+def test_unscoped_repetitions_conflicting_ids_and_only_native_id(tmp_path: Path) -> None:
+    path = tmp_path / "ambiguous.jsonl"
+    rows: list[dict[str, Any]] = []
+
+    def message(kind: str, text: str, mid: str, stamp: str = AT) -> None:
+        item: dict[str, Any] = (
+            {"type": "user_message", "message": text}
+            if kind == "event_msg"
+            else {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": text}],
+            }
+        )
+        if mid:
+            item["id"] = mid
+        rows.append({"timestamp": stamp, "type": kind, "payload": item})
+
+    rows.append({"type": "session_meta", "payload": {"id": "native"}})
+    message("event_msg", "跨年重复", "")
+    message("response_item", "跨年重复", "", "2023-03-31T08:30:00-03:00")
+    rows.append({"type": "turn_context", "payload": {"turn_id": "t1"}})
+    message("event_msg", "有冲突", "p1")
+    message("response_item", "有冲突", "p2")
+    message("event_msg", "同一条", "stable")
+    message("response_item", "同一条", "")
+    path.write_text("\n".join(json.dumps(item) for item in rows))
+    _, entries, counts = codex(path)
+    assert [e["id"] for e in entries] == ["line-2", "line-3", "p1", "p2", "stable"]
+    assert entries[-1]["anchor"] == "line:7"
+    assert counts["paired_mirrors"] == 1

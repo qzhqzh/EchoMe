@@ -14,57 +14,78 @@ from sqlalchemy.orm import undefer
 from app.core.config import settings
 from app.models.archive import ArchivePassage as Passage
 from app.models.archive import ArchiveVersion as Version
-from app.schemas.archive import Cursor, Entry, Record, checksum
+from app.schemas.archive import TIMELINE_LITERAL_LIMIT, Cursor, Entry, Record, checksum
 from app.services.content_safety import find_sensitive_content
 from app.services.discovery_query import discovery_query_text
 
 WIDTH = 420
-OVERLAP = 80
+OVERLAP = TIMELINE_LITERAL_LIMIT
 _HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U0002fa1f]+")
 _WORD = re.compile(r"[\w+#]+(?:[.:-][\w+#]+)*", re.UNICODE)
-_PATH = re.compile(r"(?:[a-z]:)?(?:[/\\][a-z0-9_+.~-]+)+")
+# Directory names can include Han characters. Keep an ASCII basename separate
+# from the following Chinese prose (e.g. /资料/a1已经核对).
+_PATH = re.compile(
+    r"(?<![a-z0-9_.-])(?:[a-z]:)?(?:[/\\][\w+.~-]+(?=[/\\]))*"
+    r"[/\\](?:[a-z0-9_+.~-]+|[\w+.~-]+)",
+    re.I,
+)
 _LOCAL = re.compile(r"https?://(?:127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?/?")
-_SECRET = re.compile(r"(?:eca_|ek_agent_)[A-Za-z0-9_-]{24,}")
 
 
 def sensitive(value: str) -> bool:
-    return bool(_SECRET.search(value) or find_sensitive_content(value))
+    return bool(find_sensitive_content(value))
 
 
 def normalize(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold()
 
 
+def paths(value: str) -> set[str]:
+    # POSIX names are case sensitive. Normalize Windows drive paths separately.
+    return {path if path.startswith("/") else path.casefold() for path in _PATH.findall(value)}
+
+
+def han_pairs(value: str) -> set[str]:
+    return {g[i : i + 2] for g in _HAN.findall(value) for i in range(len(g) - 1)}
+
+
 def terms(value: str) -> set[str]:
     """No query-sized truncation when indexing long Chinese documents."""
     folded = normalize(value)
-    result = set(_PATH.findall(folded))
+    result = paths(value)
     result.update(_WORD.findall(_HAN.sub(" ", folded)))
-    for group in _HAN.findall(folded):
-        result.update(group[i : i + 2] for i in range(len(group) - 1))
+    result.update(han_pairs(folded))
     return {t for t in result if 1 < len(t) <= 256}
 
 
 def query_terms(value: str) -> tuple[set[str], set[str]]:
     topics = terms(discovery_query_text(value)) or terms(value)
     # A model cannot safely disambiguate two machine ids differing by one digit.
-    ids = {
+    other = terms(_PATH.sub(" ", value))
+    codes = {
         t
-        for t in terms(value)
-        if "/" in t
-        or "\\" in t
-        or (
-            t.isascii()
-            and any(c.isdigit() for c in t)
-            and (any(c.isalpha() for c in t) or (t.isdigit() and len(t) >= 4))
-        )
+        for t in other
+        if t.isascii() and any(c.isalpha() for c in t) and any(c.isdigit() for c in t)
     }
+    ids = paths(value) | codes
+    if not ids:
+        ids = {
+            t
+            for t in other
+            if t.isascii()
+            and t.isdigit()
+            and len(t) >= 4
+            and not (len(t) == 4 and 1900 <= int(t) <= 2199 and t + "年" in value)
+        }
     return topics | ids, ids
 
 
 def matches_trigger(task: str, trigger: str) -> bool:
     marker = normalize(trigger).strip()
     if not marker:
+        return False
+    required_paths = paths(trigger)
+    if required_paths and not required_paths <= paths(task):
         return False
     if marker.isascii():
         return bool(
@@ -110,10 +131,35 @@ def entry_list(record: Record) -> list[Entry]:
 
 
 def windows(text: str) -> Iterator[tuple[int, str]]:
-    for offset in range(0, len(text), WIDTH - OVERLAP):
+    step = WIDTH - OVERLAP
+    offsets = set(range(0, max(1, len(text) - OVERLAP), step))
+    # A long identifier can span the overlap. Give it an intact window too.
+    for match in re.finditer(r"[A-Za-z0-9_+.#:/~\\-]{81,256}", text):
+        if match.start() % step + len(match[0]) > WIDTH:
+            offsets.add(match.start())
+    for match in _PATH.finditer(text):
+        if OVERLAP < len(match[0]) <= 256 and match.start() % step + len(match[0]) > WIDTH:
+            offsets.add(match.start())
+    for offset in sorted(offsets):
         yield offset, text[offset : offset + WIDTH]
-        if offset + WIDTH >= len(text):
-            break
+
+
+def window_terms(text: str, offset: int, content: str) -> set[str]:
+    indexed = terms(content)
+    if len(content) == len(text):
+        return indexed
+    # A cut through QZ-0070 must never manufacture an exact QZ-007 hit.
+    return indexed & terms(text[max(0, offset - 257) : offset + len(content) + 257])
+
+
+def serialize_terms(tokens: set[str], separator: str = " ") -> str:
+    """Quote literal lexemes for PostgreSQL's tsvector and tsquery input formats.
+
+    Always bind the resulting text as a value. Never interpolate it into SQL.
+    """
+    return separator.join(
+        "'" + term.replace("\\", "\\\\").replace("'", "''") + "'" for term in sorted(tokens)
+    )
 
 
 async def index_record(
@@ -135,7 +181,7 @@ async def index_record(
                 role=entry.role,
                 author=entry.author,
                 at=entry.at,
-                tokens=sorted(terms(content)),
+                lexemes=serialize_terms(window_terms(entry.text, offset, content)),
                 embedding=None,
             )
             pieces.append((passage, content))

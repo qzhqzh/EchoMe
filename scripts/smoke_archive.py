@@ -248,6 +248,13 @@ async def run(root: Path, work: Path) -> dict[str, Any]:
         )["data"]
         assert row["entry"]["text"] == ITEM and row["entry"]["role"] == "user"
         assert row["surrounding"][0]["role"] == "assistant"
+        first = await tool(
+            reader,
+            read,
+            {"action": "timeline", "role": "user", "query": "共享", "order": "oldest", "limit": 1},
+        )
+        assert first["data"]["items"][0]["ref"]["entry"] == "u2"
+        assert "没有授权" in first["data"]["items"][0]["snippet"]
         event = (await tool(reader, read, {"action": "get", "key": row["related"][0]["key"]}))[
             "data"
         ]
@@ -256,7 +263,7 @@ async def run(root: Path, work: Path) -> dict[str, Any]:
         ordinary = await task(reader, TASK)
         assert "archive_notices" not in ordinary and ITEM not in str(ordinary)
     print(
-        "PASS independent reader, turn attribution, two sources, unknowns, no automatic archive",
+        "PASS independent reader, first mention, attribution, two sources, unknowns, no auto-read",
         flush=True,
     )
     async with mcp(root, "ops") as ops:

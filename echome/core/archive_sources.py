@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 import re
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -75,7 +75,7 @@ def codex(
     """Keep repeated messages. Pair each event/response mirror at most once per turn."""
     rows: list[dict[str, Any]] = []
     counts: Counter[str] = Counter()
-    pending: dict[tuple[str, str, str, str], deque[int]] = defaultdict(deque)
+    pending: dict[tuple[str, str, str, str], list[tuple[int, str]]] = defaultdict(list)
     native = ""
     model: str | None = None
     turn = ""
@@ -104,7 +104,10 @@ def codex(
                     or kind == "event_msg"
                     and item.get("type") == "task_started"
                 ):
-                    turn = str(item.get("turn_id") or turn or f"turn-line-{number}")
+                    next_turn = str(item.get("turn_id") or "")
+                    if turn != next_turn:
+                        pending.clear()
+                    turn = next_turn
                     model = item.get("model") or model
                 if only_turn and turn != only_turn:
                     counts["out_of_scope"] += 1
@@ -124,7 +127,8 @@ def codex(
                     counts["excluded"] += 1
                     continue
                 role, text = pair
-                native_id = str(item.get("id") or f"line-{number}")
+                supplied_id = str(item.get("id") or "")
+                native_id = supplied_id or f"line-{number}"
                 anchor = f"line:{number}"
                 if not _KEY.fullmatch(native_id):
                     anchor += "#native-id:" + native_id
@@ -142,13 +146,21 @@ def codex(
                 }
                 opposite = "event_msg" if kind == "response_item" else "response_item"
                 matches = pending[(turn, role, text, opposite)]
-                if matches:
-                    index = matches.popleft()
-                    if kind == "response_item":
+                # Matching text is not a stable identity. Without a turn, require
+                # the same native id. In one turn never merge conflicting ids.
+                match = next((m for m in matches if supplied_id and m[1] == supplied_id), None)
+                if match is None and turn:
+                    match = next((m for m in matches if not supplied_id or not m[1]), None)
+                if match is not None:
+                    matches.remove(match)
+                    index, previous_id = match
+                    if (supplied_id and not previous_id) or (
+                        kind == "response_item" and bool(supplied_id) == bool(previous_id)
+                    ):
                         rows[index] = entry
                     counts["paired_mirrors"] += 1
                 else:
-                    pending[(turn, role, text, kind)].append(len(rows))
+                    pending[(turn, role, text, kind)].append((len(rows), supplied_id))
                     rows.append(entry)
             except (ValueError, TypeError, KeyError, AttributeError, ArchiveError):
                 raise ArchiveError(f"invalid_transcript_line_{number}") from None

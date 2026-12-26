@@ -3,17 +3,33 @@
 import base64
 import hashlib
 import json
+import re
+from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AwareDatetime,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
     model_validator,
 )
 
+
+def _explicit_time(value: Any) -> Any:
+    # Reject epoch seconds (including a bare year) before datetime coercion.
+    if isinstance(value, datetime):
+        return value
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[zZ]|[+-]\d{2}:?\d{2})", value
+    ):
+        raise ValueError("expected ISO date and time with zone")
+    return value
+
+
+Stamp = Annotated[AwareDatetime, BeforeValidator(_explicit_time)]
 Key = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9:._-]{0,159}$")]
 Identity = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")]
 Digest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
@@ -23,6 +39,7 @@ LabelList = Annotated[list[Label], Field(max_length=24)]
 Kind = Literal["chat", "journal", "document", "event", "fact", "insight"]
 Role = Literal["user", "assistant", "author", "tool", "quote", "unknown", "derived"]
 SOURCES = frozenset({"chat", "journal", "document"})
+TIMELINE_LITERAL_LIMIT = 80
 
 
 def checksum(value: Any) -> str:
@@ -39,7 +56,7 @@ class Grant(Input):
     owner: Identity
     actor: Identity
     role: Literal["owner", "reader", "member"]
-    expires_at: AwareDatetime
+    expires_at: Stamp
 
 
 class Labels(Input):
@@ -59,7 +76,7 @@ class Origin(Input):
 
 class Entry(Input):
     id: Key
-    at: AwareDatetime
+    at: Stamp
     role: Role
     author: Label | None = None
     model: Label | None = None
@@ -109,8 +126,8 @@ class Record(Input):
     key: Key
     kind: Kind
     title: str = Field(min_length=1, max_length=240, pattern=r"\S")
-    occurred_at: AwareDatetime
-    until: AwareDatetime | None = None
+    occurred_at: Stamp
+    until: Stamp | None = None
     labels: Labels = Labels()
     origin: Origin | None = None
     entries: list[Entry] = Field(default_factory=list, max_length=2048)
@@ -194,10 +211,10 @@ class Read(Input):
     role: Role | None = None
     author: Label | None = None
     labels: Labels = Labels()
-    after: AwareDatetime | None = None
-    before: AwareDatetime | None = None
-    as_of: AwareDatetime | None = None
-    known_at: AwareDatetime | None = None
+    after: Stamp | None = None
+    before: Stamp | None = None
+    as_of: Stamp | None = None
+    known_at: Stamp | None = None
     facet: Literal["people", "topics", "devices", "projects", "month", "kind"] | None = None
     expected_sources: list[Literal["chat", "journal", "document"]] = Field(
         default_factory=list, max_length=3
@@ -216,6 +233,8 @@ class Read(Input):
             raise ValueError("invalid time filter")
         if self.action == "recall" and not self.query:
             raise ValueError("recall needs a query")
+        if self.action == "timeline" and self.query and len(self.query) > TIMELINE_LITERAL_LIMIT:
+            raise ValueError("timeline requires a short literal phrase")
         if self.action in {"get", "history"} and not self.key:
             raise ValueError("missing key")
         if self.action == "state" and not self.state_key:
@@ -225,7 +244,7 @@ class Read(Input):
             "recall": filters | {"query", "role", "author", "key", "limit", "explore"},
             "get": {"key", "revision", "entry", "surrounding", "offset"},
             "browse": filters | {"facet", "offset", "limit", "query"},
-            "timeline": filters | {"offset", "limit", "role", "author", "key"},
+            "timeline": filters | {"query", "offset", "limit", "role", "author", "key"},
             "history": {"key", "offset", "limit"},
             "state": {"state_key", "as_of", "known_at"},
             "inbox": {"query", "unread", "offset", "limit"},
@@ -244,7 +263,7 @@ class Publish(Input):
     recipient: Identity
     summary: str = Field(min_length=1, max_length=480, pattern=r"\S")
     triggers: list[Label] = Field(min_length=1, max_length=12)
-    expires_at: AwareDatetime
+    expires_at: Stamp
 
 
 class NoticeRef(Input):
@@ -266,7 +285,7 @@ class Snapshot(Input):
     position: int = Field(ge=1, le=2**63 - 1)
     record: Record
     revision: Revision
-    recorded_at: AwareDatetime
+    recorded_at: Stamp
     batch: Digest
     digest: Digest
     blobs: list[Blob] = Field(default_factory=list, max_length=16)

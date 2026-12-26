@@ -117,7 +117,7 @@ def upgrade() -> None:
         sa.Column("role", sa.String(length=16), nullable=False),
         sa.Column("author", sa.String(length=128), nullable=True),
         sa.Column("at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("tokens", postgresql.ARRAY(sa.Text()), nullable=False),
+        sa.Column("lexemes", postgresql.TSVECTOR(), nullable=False),
         sa.Column("embedding", Vector(1024), nullable=True),
         sa.ForeignKeyConstraint(
             ["owner", "key", "revision"],
@@ -126,7 +126,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("owner", "key", "revision", "entry", "offset"),
     )
     op.create_index(
-        "ix_archive_lexical", "archive_passages", ["tokens"], unique=False, postgresql_using="gin"
+        "ix_archive_lexical", "archive_passages", ["lexemes"], unique=False, postgresql_using="gin"
     )
     op.create_index("ix_archive_speaker", "archive_passages", ["owner", "role", "at"], unique=False)
 

@@ -14,6 +14,14 @@ uv run --locked python scripts/archive_lab.py
 
 脚本使用临时 HOME、独立数据库和临时身份，在回环地址动态选端口。成功时有四行 `PASS` 和一份含三条记录的结果。脚本退出后回收所建容器和目录。默认无向量服务，按词检索。此时原有的普通上下文接口可能提示嵌入服务不可用。已有本地 BGE-M3 时可加 `--embeddings`，它只连接 `127.0.0.1:20002`。加 `--serve` 会在验证后保留前台服务，输出本轮健康地址和单独启动读者 MCP 的命令，按 Ctrl+C 结束试验。临时凭据最长有效一天。
 
+想直接检查数据组织，可在同一环境运行以下命令。输出目录必须尚未创建。加 `--benchmark` 会在两个独立的空档案中分别验证检索题。需要复核混合检索时再加 `--embeddings`。
+
+```bash
+uv run --locked python scripts/archive_lab.py --example ./archive-example --benchmark
+```
+
+本次会保留指定的合成示例目录。打开 `archive-example/README.md`，从一次退盘追溯到两段聊天、工作日志和收货联。8 条记录共 9 个版本，`questions.json` 保存七组专用读者的实际查询和返回。事件本身无需项目，照样可以引用项目中的单据。重新执行需另选新目录。
+
 ## 一次退盘如何进入档案
 
 假设用户说“四块盘退了，资料迁过了”，另一位成员提议共享单据，第三份日志说校验尚未完成。三份材料按原有来源和版本单独保存。把它们关联到一次事件，允许项目列表为空。用户报告退回四块盘，迁移目的地和验收状态仍待核实。成员的提议不能转成用户的同意。若后来有人更正路径，查当时的记录与查今天的路径应得到不同答案。
@@ -43,6 +51,7 @@ uv run --locked python scripts/archive_lab.py
 
 - `browse` 按资料或事件的发生时间排列，也可按 UTC 月份、人物、设备、主题、项目、类型分组。项目为空可以用 `unassigned=true` 找到。
 - `timeline` 按发言和条目的原时间排序，跨月长会话不会丢失后续发言。时间区间左闭右开，要求显式时区，原时间偏移保存在快照中。
+- 查“我第一次是什么时候提起的”时，先用 `recall` 找可能的措辞，再对选中的原文字词使用 `timeline`。可选 `query` 是不超过 80 个字符的原文子串，区分大小写，百分号与下划线均按原字符查找。重叠片段只算一条发言。结合 `role=user` 和 `order=oldest` 返回已归档最新快照中最早的逐字命中。未接入的资料、其他措辞和早期修订仍需另查。查完整设备编号时使用 `recall`，带中文的路径建议用空格或标点和正文隔开。
 - `recall` 和 `get` 分开。先给命中片段和精确引用，需要时再取上下文。输入、索引和通知都只在当前授权范围内查询。
 - `state` 分开回答“某日实际适用”和“当时已经知道”。每次真正发生的变化用同一 `state_key` 和新的记录键，更正同一次记载则沿原键新增修订。新记录先到、旧日志后到不会反转生效先后。来源改版时旧结论需要复核。同一生效时刻存在并列主张时返回冲突，需要新证据消解。过期、争议、撤回和未获证实的报告都不会使旧值重新生效。
 
@@ -120,7 +129,9 @@ echome archive apply chat.json --plan "$REVIEWED_PLAN"
 | 我当时怎么说 | `{"action":"recall","query":"那批盘怎么处理的","role":"user","expected_sources":["chat","journal"]}` |
 | 看那句话的上下文 | `{"action":"get","key":"chat-1","revision":1,"entry":"u1","surrounding":2}` |
 | 指定月内最早的发言 | `{"action":"timeline","after":"2022-12-01T00:00:00+08:00","before":"2023-01-01T00:00:00+08:00","order":"oldest"}` |
+| 我最早提到“备份目标”的原话 | `{"action":"timeline","role":"user","query":"备份目标","order":"oldest","limit":1}` |
 | 所有无项目设备 | `{"action":"browse","unassigned":true,"facet":"devices"}` |
+| 各月有多少个已归档的无项目事件 | `{"action":"browse","kind":"event","unassigned":true,"facet":"month"}` |
 | 按标签找相关资料 | `{"action":"browse","labels":{"devices":["QZ-007"]}}` |
 | 标题含“迁移”的资料 | `{"action":"browse","query":"迁移"}` |
 | 哪些地方修订过 | `{"action":"history","key":"chat-1"}` |
@@ -148,7 +159,12 @@ personal-tree/
 ├── versions/000000000001.json 来源、时间、版本、证据与原始文件名
 ├── texts/<sha256>.txt         可直接阅读的 UTF-8 原文
 ├── attachments/<sha256>.bin   按内容摘要保存的附件原件
-└── views/                     月份、类型、人物、设备、主题、项目六种 JSON 视图
+└── views/
+    ├── unassigned.json        未挂项目的记录键
+    ├── history.json           记录键和修订号到具体版本文件的映射
+    ├── references.json        最新结论指向被引用的原始版本文件和条目
+    ├── state_key.json         同一状态的先后记载，需按生效时间和证据判定
+    └── 其余六个 JSON 视图      月份、类型、人物、设备、主题、项目
 ```
 
 离线工具按生成的数字与摘要命名文件，原始文件名从不用于落盘路径。`views` 为派生数据。重新打包只依赖目录清单头、版本和正文对象。用独立工具保存和恢复的实测见[验收记录](evals/archive-20261226.md)。

@@ -5,20 +5,31 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Row, Text, and_, cast, func, literal, select, text, tuple_
-from sqlalchemy.dialects.postgresql import JSONB, TSQUERY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSQUERY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.archive import ArchivePassage as Passage
 from app.models.archive import ArchiveVersion as Version
 from app.schemas.archive import SOURCES, Read, Record
-from app.services.archive_index import WIDTH, normalize, query_terms, terms, vectors
+from app.services.archive_index import (
+    WIDTH,
+    han_pairs,
+    normalize,
+    query_terms,
+    serialize_terms,
+    terms,
+    vectors,
+)
 from app.services.archive_read import coverage, validity, view_filters
 from app.services.memory_retrieval import DEFAULT_MIN_SOURCE_SCORE, DISCOVERY_SEMANTIC_FLOOR
 
 _JOIN = and_(
     Passage.owner == Version.owner, Passage.key == Version.key, Passage.revision == Version.revision
 )
+_ENTRY = func.jsonb_extract_path(Version.payload, "entries", cast(Passage.entry, Text), type_=JSONB)
+_BODY = func.coalesce(_ENTRY["text"].astext, Version.payload["summary"].astext)
+_PART = func.substr(_BODY, Passage.offset + 1, WIDTH)
 _POOL = 64
 
 
@@ -42,10 +53,6 @@ async def citations(db: AsyncSession, owner: str, windows: list[Window]) -> list
     if not windows:
         return []
     # Return one slice, not the entire transcript for every vector candidate.
-    entry = func.jsonb_extract_path(
-        Version.payload, "entries", cast(Passage.entry, Text), type_=JSONB
-    )
-    body = func.coalesce(entry["text"].astext, Version.payload["summary"].astext)
     query = (
         select(
             Version,
@@ -53,8 +60,8 @@ async def citations(db: AsyncSession, owner: str, windows: list[Window]) -> list
             Passage.offset,
             Passage.role,
             Passage.author,
-            entry.op("-")(cast("text", Text)).label("metadata"),
-            func.substr(body, Passage.offset + 1, WIDTH).label("part"),
+            _ENTRY.op("-")(cast("text", Text)).label("metadata"),
+            _PART.label("part"),
         )
         .select_from(Passage)
         .join(Version, _JOIN)
@@ -73,8 +80,11 @@ async def citations(db: AsyncSession, owner: str, windows: list[Window]) -> list
     items = []
     for window in windows:
         version, role, author, metadata, part = found[window.identity]
-        hit = max(0, normalize(part).find(window.marker))
-        start = min(max(hit - 64, 0), max(len(part) - 240, 0))
+        hit = part.find(window.marker)
+        if hit < 0:
+            hit = max(0, normalize(part).find(normalize(window.marker)))
+        prefix = min(64, max(0, 240 - len(window.marker)))
+        start = min(max(hit - prefix, 0), max(len(part) - 240, 0))
         label = "source_only"
         if version.kind not in SOURCES:
             await db.refresh(version, ["payload"])
@@ -98,7 +108,7 @@ async def citations(db: AsyncSession, owner: str, windows: list[Window]) -> list
             "validity": label,
             "match": window.match,
         }
-        if window.match != "timeline":
+        if window.match not in {"timeline", "literal_substring"}:
             item["score"] = round(window.score, 5)
         items.append(item)
     return items
@@ -107,19 +117,41 @@ async def citations(db: AsyncSession, owner: str, windows: list[Window]) -> list
 async def timeline(db: AsyncSession, owner: str, request: Read) -> dict[str, Any]:
     """Message time, including later turns of a conversation begun in a different month."""
     order = Passage.at.asc() if request.order == "oldest" else Passage.at.desc()
+    filters = view_filters(owner, request, passages=True)
+    fields = (Passage.key, Passage.revision, Passage.entry)
+    if request.query:
+        # A first mention must be found before pagination, not chosen from a
+        # semantic top-k. The overlap guarantees a full window for every literal.
+        # Only Han pairs are safe as a prefilter for arbitrary substrings.
+        pairs = han_pairs(normalize(request.query))
+        if pairs:
+            filters.append(
+                Passage.lexemes.bool_op("@@")(cast(literal(serialize_terms(pairs, " & ")), TSQUERY))
+            )
+        filters.append(func.strpos(_PART, request.query) > 0)
+        selection = select(*fields, func.min(Passage.offset), Passage.at).group_by(
+            *fields, Passage.at
+        )
+    else:
+        filters.append(Passage.offset == 0)
+        selection = select(*fields, Passage.offset, Passage.at)
     rows = (
         await db.execute(
-            select(Passage.key, Passage.revision, Passage.entry, Passage.offset, Passage.at)
-            .join(Version, _JOIN)
-            .where(*view_filters(owner, request, passages=True), Passage.offset == 0)
+            selection.join(Version, _JOIN)
+            .where(*filters)
             .order_by(order, Passage.key, Passage.entry)
             .offset(request.offset)
             .limit(request.limit + 1)
         )
     ).all()
+    match = "literal_substring" if request.query else "timeline"
+    windows = [
+        Window(key, rev, entry, offset, at, request.query or "", match=match)
+        for key, rev, entry, offset, at in rows[: request.limit]
+    ]
     return {
         "coverage": await coverage(db, owner, request),
-        "items": await citations(db, owner, [Window(*r) for r in rows[: request.limit]]),
+        "items": await citations(db, owner, windows),
         "next_offset": request.offset + request.limit if len(rows) > request.limit else None,
     }
 
@@ -139,24 +171,23 @@ async def shortlist(
     timestamp = Passage.at.asc() if request.order == "oldest" else Passage.at.desc()
     tie = [timestamp, Passage.key, Passage.entry, Passage.offset]
     rows: list[Row[Any]] = []
+    indexed = func.tsvector_to_array(Passage.lexemes, type_=ARRAY(Text))
     if tokens:
         # Do not detoast a 1024-d float vector for every lexical match.
         # Only the bounded selection needs a cosine distance. Exact identifiers
         # require no semantic fallback, even when the index contains a close twin.
-        selection = base.where(Passage.tokens.overlap(sorted(identifiers or tokens)))
-        if not identifiers and len(tokens) > 1:
-            # The index holds normalized, unique lexemes. Pass literal lexemes
-            # as a bound value, not query syntax or an interpolated SQL string.
-            lexemes = " | ".join(
-                "'" + term.replace("\\", "\\\\").replace("'", "''") + "'" for term in sorted(tokens)
-            )
-            rank = func.ts_rank(
-                func.array_to_tsvector(Passage.tokens), cast(literal(lexemes), TSQUERY)
-            )
-            selection = selection.order_by(rank.desc())
+        any_term = cast(literal(serialize_terms(tokens, " | ")), TSQUERY)
+        required = (
+            cast(literal(serialize_terms(identifiers, " & ")), TSQUERY) if identifiers else any_term
+        )
+        selection = base.where(Passage.lexemes.bool_op("@@")(required))
+        if len(tokens) > 1 and tokens - identifiers:
+            # Many years of updates may name the same device. Pick passages
+            # matching the question before applying the candidate limit.
+            selection = selection.order_by(func.ts_rank(Passage.lexemes, any_term).desc())
         chosen = selection.order_by(*tie).limit(_POOL).subquery()
         lexical = (
-            select(*fields, Passage.tokens, similarity.label("similarity"))
+            select(*fields, indexed, similarity.label("similarity"))
             .join(
                 chosen,
                 and_(
@@ -171,7 +202,7 @@ async def shortlist(
         rows.extend((await db.execute(lexical)).all())
     if vector:
         semantic = (
-            base.add_columns(Passage.tokens, similarity.label("similarity"))
+            base.add_columns(indexed, similarity.label("similarity"))
             .where(Passage.embedding.is_not(None))
             .order_by(similarity.desc(), *tie)
             .limit(_POOL)
@@ -217,7 +248,7 @@ async def recall(db: AsyncSession, owner: str, request: Read) -> dict[str, Any]:
         found = set(indexed)
         common = tokens & found
         technical = identifiers & common
-        if identifiers and not technical:
+        if identifiers and not identifiers <= found:
             continue
         lexical_fraction = len(common) / max(1, len(tokens))
         all_terms = bool(raw_terms) and raw_terms <= found

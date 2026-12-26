@@ -394,7 +394,10 @@ async def test_a10_notices_receipts_revoke_and_stale_evidence(a: Archive) -> Non
     await a.call("publish", notice(recipient="unknown"), code=409)
     await a.call("publish", notice(expires_at=THEN), code=422)
     await a.call("publish", notice(triggers=[" "]), code=422)
-    await a.call("publish", notice(summary="新提示"))
+    await a.call("publish", notice(summary="新提示", triggers=["/LAB/资料/a1"]))
+    for task in ["检查 /lab/资料/a1", "检查 /LAB/资料/a10", "检查 /other/LAB/资料/a1"]:
+        assert not (await a.read("inbox", "ops", query=task))["items"]
+    assert len((await a.read("inbox", "ops", query="检查 /LAB/资料/a1"))["items"]) == 1
     await a.write(source(text="后来改了。"))
     assert not (await a.read("inbox", "ops"))["items"]
     assert (await a.read("get", key="event"))["validity"] == "evidence_changed"
@@ -493,6 +496,32 @@ async def test_timeline_filters_message_time_and_title_separately(a: Archive) ->
     await a.read("timeline", "ops", 403)
 
 
+async def test_first_mention_is_literal_paged_and_counts_one_event_per_key(a: Archive) -> None:
+    words = "档案%_One"
+    early = source("one", "甲" * 418 + words + "乙" * 500)
+    early["entries"].append({"id": "a", "at": THEN, "role": "assistant", "text": words})
+    event = claim(labels={"devices": ["QZ-007", "QZ-007"]})
+    await a.write(early, source("two", "丙" * 350 + words + "丁" * 200, LATER), event)
+    request: Json = {"query": words, "order": "oldest", "role": "user", "limit": 1}
+    first = await a.read("timeline", **request)
+    assert first["next_offset"] == 1
+    hit = first["items"][0]
+    assert hit["ref"]["key"] == "one" and hit["match"] == "literal_substring"
+    assert "score" not in hit and words in hit["snippet"]
+    assert words in (await a.read("get", **hit["ref"]))["entry"]["text"]
+    rest = await a.read("timeline", **request, offset=1)
+    assert rest["next_offset"] is None and rest["items"][0]["ref"]["key"] == "two"
+    assert len((await a.read("timeline", query=words))["items"]) == 3
+    assert not (await a.read("timeline", query="档案%_one"))["items"]
+    assert not (await a.read("timeline", query="档案%One"))["items"]
+    await a.read("timeline", query="甲" * 81, code=422)
+    assert (await a.read("browse", facet="devices", kind="event"))["items"] == [
+        {"value": "QZ-007", "count": 1}
+    ]
+    await a.write(source("one", "更正为其他内容。"))
+    assert (await a.read("timeline", **request))["items"][0]["ref"]["key"] == "two"
+
+
 async def test_actual_query_wildcards_and_weak_leads_are_never_committed_as_hits(
     a: Archive,
     monkeypatch: pytest.MonkeyPatch,
@@ -550,3 +579,60 @@ async def test_ingest_rolls_back_all_rows_when_index_fails(
         await a.call("apply", {**body, "plan": plan}, code=503)
     assert (await a.read("status"))["versions"] == 0
     assert (await a.call("apply", {**body, "plan": plan}))["written"]["versions"] == 2
+
+
+async def test_only_whole_paths_codes_and_intact_windows_count_as_identifiers(a: Archive) -> None:
+    long_path = "/lab/" + ("x" * 100) + "/file"
+    await a.write(
+        source("one", "2024 年 QZ-007 归档在 /lab/a1"),
+        source("two", "2024 年 QZ-070 归档在 /other/a1"),
+        source("case", "2024 年 QZ-070 归档在 /LAB/a1"),
+        source("split", "长" * 414 + "QZ-0070" + "结束"),
+        source("path", "长" * 335 + long_path + "已经核对"),
+        source("cn", "长" * 310 + "归档在 /LAB/资料/账单/原件。"),
+        source("cn-other", "归档在 /lab/资料/账单/原件。"),
+    )
+    for query in ["/lab/a1", "找 2024 年 QZ-007 的资料", "QZ-007", "QZ-007 /lab/a1"]:
+        hits = await a.read("recall", query=query)
+        assert [h["ref"]["key"] for h in hits["items"]] == ["one"]
+    assert not (await a.read("recall", query="QZ-070 /lab/a1"))["items"]
+    assert (await a.read("recall", query=long_path))["items"][0]["ref"]["key"] == "path"
+    assert (await a.read("recall", query="QZ-0070"))["items"][0]["ref"]["key"] == "split"
+    cn = (await a.read("recall", query="核对 /LAB/资料/账单/原件"))["items"]
+    assert [h["ref"]["key"] for h in cn] == ["cn"]
+    assert "/LAB/资料/账单/原件" in cn[0]["snippet"]
+
+
+async def test_verification_needs_log_in_batch_and_already_stored(a: Archive) -> None:
+    material = source("one", "可能完成了", THEN, "document")
+    asserted = claim(status="verified")
+    await a.call("preview", {"records": [material, asserted]}, code=409)
+    await a.write(material)
+    await a.call("preview", {"records": [asserted]}, code=409)
+    await a.write(source("log", "逐文件核验完成", THEN, "journal"))
+    await a.write(claim(refs=("log",), status="verified"))
+    assert (await a.read("get", key="event"))["validity"] == "verified"
+
+
+async def test_use_question_terms_before_limiting_years_of_same_device(a: Archive) -> None:
+    row = source("log", "QZ-007 去年校验失败，记录在 C:\\归档\\A1。")
+    row["entries"].extend(
+        {"id": f"m{n}", "role": "user", "at": LATER, "text": "QZ-007 例行状态正常。"}
+        for n in range(2, 103)
+    )
+    await a.write(row)
+    hits = await a.read("recall", query="QZ-007 校验失败的具体原因是什么", limit=1)
+    assert hits["items"][0]["ref"]["entry"] == "m1"
+    assert (await a.read("recall", query=r"c:\归档\a1"))["items"][0]["ref"]["entry"] == "m1"
+    assert not (await a.read("recall", query=r"C:\归档\A10"))["items"]
+
+
+async def test_backlinks_are_per_entry_and_time_needs_explicit_offset(a: Archive) -> None:
+    row = source()
+    row["entries"].append({"id": "other", "at": LATER, "role": "assistant", "text": "提议"})
+    await a.write(row, claim())
+    assert (await a.read("get", key="one", entry="m1"))["related"][0]["key"] == "event"
+    assert (await a.read("get", key="one", entry="other"))["related"] == []
+    for invalid in ("2026", 2026, "2026-01-02T03:04:05", "2026-01-02"):
+        await a.read("state", state_key="state", as_of=invalid, code=422)
+        await a.call("preview", {"records": [{**row, "occurred_at": invalid}]}, code=422)

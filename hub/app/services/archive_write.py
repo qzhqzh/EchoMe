@@ -100,7 +100,7 @@ async def plan_changes(db: AsyncSession, owner: str, records: list[Record]) -> l
             )
         ).all()
     }
-    sources: dict[str, tuple[int, dict[str, str]]] = {}
+    sources: dict[str, tuple[int, str, dict[str, str]]] = {}
     results = []
     for record in records:
         payload = record.model_dump(mode="json")
@@ -124,10 +124,10 @@ async def plan_changes(db: AsyncSession, owner: str, records: list[Record]) -> l
         action = "unchanged" if same else ("revise" if previous else "create")
         results.append(Change(record, previous, revision, digest, action))
         if record.origin:
-            sources[record.key] = (revision, {e.id: e.role for e in record.entries})
+            sources[record.key] = (revision, record.kind, {e.id: e.role for e in record.entries})
         if same:
             continue
-        roles: set[str] = set()
+        evidence_roles: set[tuple[str, str]] = set()
         for ref in record.evidence:
             if ref.key not in sources:
                 source = tips.get(ref.key)
@@ -136,15 +136,19 @@ async def plan_changes(db: AsyncSession, owner: str, records: list[Record]) -> l
                 await db.refresh(source, ["payload"])
                 sources[ref.key] = (
                     source.revision,
+                    source.kind,
                     {e["id"]: e["role"] for e in source.payload["entries"]},
                 )
-            current, entries = sources[ref.key]
+            current, kind, entries = sources[ref.key]
             if ref.revision != current or ref.entry not in entries:
                 raise HTTPException(409, "evidence_changed_or_missing")
-            roles.add(entries[ref.entry])
-        if record.status == "confirmed" and "user" not in roles:
+            evidence_roles.add((kind, entries[ref.entry]))
+        if record.status == "confirmed" and ("chat", "user") not in evidence_roles:
             raise HTTPException(409, "user_confirmation_needs_user_evidence")
-        if record.status == "verified" and not roles.intersection({"author", "tool"}):
+        if record.status == "verified" and not (
+            ("journal", "author") in evidence_roles
+            or any(role == "tool" for _, role in evidence_roles)
+        ):
             raise HTTPException(409, "verification_needs_a_log_or_tool")
     return results
 

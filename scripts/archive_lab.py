@@ -116,18 +116,21 @@ def postgres(directory: Path) -> Iterator[str]:
         run("docker", "stop", "--time", "3", container)
 
 
-def make_profiles(root: Path, url: str) -> None:
+def make_profiles(root: Path, url: str, benchmark: bool) -> None:
     profiles = root / "profiles"
     profiles.mkdir()
     grants = []
     stop = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    for actor, role in [
-        ("owner", "owner"),
-        ("reader", "reader"),
-        ("ops", "member"),
-        ("other", "member"),
-        ("restore", "owner"),
-    ]:
+    accounts = [
+        ("owner", "owner", "demo"),
+        ("reader", "reader", "demo"),
+        ("ops", "member", "demo"),
+        ("other", "member", "demo"),
+        ("restore", "owner", "copy"),
+    ]
+    if benchmark:
+        accounts.extend([("bench", "owner", "bench"), ("holdout", "owner", "holdout")])
+    for actor, role, owner in accounts:
         token = "eca_" + secrets.token_urlsafe(32)
         (profiles / (actor + ".json")).write_text(
             json.dumps(
@@ -142,7 +145,7 @@ def make_profiles(root: Path, url: str) -> None:
         grants.append(
             {
                 "actor": actor,
-                "owner": "copy" if actor == "restore" else "demo",
+                "owner": owner,
                 "role": role,
                 "expires_at": stop,
                 "sha256": hashlib.sha256(token.encode()).hexdigest(),
@@ -158,7 +161,9 @@ def local_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def verify(root: Path, url: str, env: dict[str, str]) -> None:
+def verify(
+    root: Path, url: str, env: dict[str, str], benchmark: bool, example: Path | None
+) -> None:
     with httpx.Client(trust_env=False, timeout=1) as client:
         for _ in range(80):
             try:
@@ -169,13 +174,48 @@ def verify(root: Path, url: str, env: dict[str, str]) -> None:
             time.sleep(0.25)
         else:
             raise RuntimeError("archive lab Hub did not start")
+    client_env = {"HOME": env["HOME"], "PATH": env["PATH"], "PYTHONUTF8": "1"}
     subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "smoke_archive.py"), str(root)],
         cwd=root,
-        env={"HOME": env["HOME"], "PATH": env["PATH"], "PYTHONUTF8": "1"},
+        env=client_env,
         check=True,
         timeout=180,
     )
+    if benchmark:
+        for corpus in ("bench", "holdout"):
+            print(f"Running {corpus} in its own empty archive", flush=True)
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "eval_archive_recall.py"),
+                    "archive",
+                    "--port",
+                    str(httpx.URL(url).port),
+                    "--test-profile",
+                    str(root / "profiles" / f"{corpus}.json"),
+                    "--output",
+                    str(root / f"{corpus}.json"),
+                    *(["--holdout"] if corpus == "holdout" else []),
+                ],
+                cwd=root,
+                env=client_env,
+                check=True,
+                timeout=180,
+            )
+    if example:
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "archive_example.py"),
+                str(root),
+                str(example.absolute()),
+            ],
+            cwd=root,
+            env=client_env,
+            check=True,
+            timeout=180,
+        )
 
 
 def main() -> None:
@@ -184,7 +224,17 @@ def main() -> None:
         "--serve", action="store_true", help="keep local synthetic lab until Ctrl+C"
     )
     parser.add_argument("--embeddings", action="store_true", help="use BGE-M3 on 127.0.0.1:20002")
+    parser.add_argument(
+        "--benchmark", action="store_true", help="also replay both synthetic retrieval sets"
+    )
+    parser.add_argument(
+        "--example", type=Path, help="save an offline synthetic archive in a new directory"
+    )
     args = parser.parse_args()
+    if args.example and (
+        args.example.exists() or args.example.is_symlink() or not args.example.parent.is_dir()
+    ):
+        parser.error("--example requires a new directory under an existing parent")
     if not HUB_PYTHON.is_file():
         raise SystemExit("Run uv sync --project hub --locked --extra dev first")
     os.umask(0o077)
@@ -193,7 +243,7 @@ def main() -> None:
         (root / "home").mkdir()
         port = local_port()
         url = f"http://127.0.0.1:{port}"
-        make_profiles(root, url)
+        make_profiles(root, url, args.benchmark)
         with postgres(root) as database:
             env = {
                 "HOME": str(root / "home"),
@@ -234,7 +284,7 @@ def main() -> None:
                 cwd=root,
             )
             try:
-                verify(root, url, env)
+                verify(root, url, env, args.benchmark, args.example)
                 if args.serve:
                     print(f"Synthetic only. {url}/health  Stop with Ctrl+C.", flush=True)
                     print(
@@ -259,7 +309,11 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
     except subprocess.CalledProcessError as exc:
+        step = next(
+            (Path(item).name for item in exc.cmd if str(item).endswith(".py")),
+            Path(exc.cmd[0]).name,
+        )
         raise SystemExit(
-            f"Archive lab step {Path(exc.cmd[0]).name} failed ({exc.returncode}). "
-            f"Check docker access, the local {IMAGE} image, and both locked environments."
+            f"Archive lab step {step} failed ({exc.returncode}). "
+            + (f"Check Docker access and the local {IMAGE} image." if step == "docker" else "")
         ) from None

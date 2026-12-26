@@ -17,7 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.memory import Base
@@ -78,7 +78,7 @@ class ArchivePassage(Base):
     __tablename__ = "archive_passages"
     __table_args__ = (
         ForeignKeyConstraint(["owner", "key", "revision"], _REFERENCE),
-        Index("ix_archive_lexical", "tokens", postgresql_using="gin"),
+        Index("ix_archive_lexical", "lexemes", postgresql_using="gin"),
         Index("ix_archive_speaker", "owner", "role", "at"),
     )
 
@@ -90,7 +90,7 @@ class ArchivePassage(Base):
     role: Mapped[str] = mapped_column(String(16))
     author: Mapped[str | None] = mapped_column(String(128))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    tokens: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    lexemes: Mapped[str] = mapped_column(TSVECTOR)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
 
 

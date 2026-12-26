@@ -48,11 +48,34 @@ def pretty(path: Path, value: Any) -> None:
     path.chmod(0o600)
 
 
+def write_views(
+    directory: Path,
+    latest: dict[str, dict[str, Any]],
+    history: dict[str, dict[int, str]],
+    references: dict[str, list[dict[str, Any]]],
+) -> None:
+    """Give unassigned records and cited past revisions stable, offline entry points."""
+    for axis in ("month", "kind", "people", "devices", "topics", "projects", "state_key"):
+        view: dict[str, list[str]] = {}
+        for key, meta in latest.items():
+            labels = [meta[axis]] if axis in meta else meta["labels"][axis]
+            for label in dict.fromkeys(labels):
+                if label:
+                    view.setdefault(label, []).append(key)
+        pretty(directory / (axis + ".json"), view)
+    unassigned = [key for key, meta in latest.items() if not meta["labels"]["projects"]]
+    pretty(directory / "unassigned.json", unassigned)
+    pretty(directory / "history.json", history)
+    pretty(directory / "references.json", references)
+
+
 def unpack(source: Path, target: Path, expected: str) -> dict[str, Any]:
     """Names are generated from sequence numbers and digests, never untrusted filenames."""
     if target.exists() or target.is_symlink():
         raise ArchiveError("choose_new_directory")
     latest: dict[str, dict[str, Any]] = {}
+    history: dict[str, dict[int, str]] = {}
+    references: dict[str, list[dict[str, Any]]] = {}
     with source.open("rb") as stream, tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         seals = verify_export(stream, expected)
         root = Path(tmp) / "tree"
@@ -76,21 +99,24 @@ def unpack(source: Path, target: Path, expected: str) -> dict[str, Any]:
             file = f"versions/{position:012d}.json"
             pretty(root / file, row)
             month = datetime.fromisoformat(record["occurred_at"]).astimezone(UTC).strftime("%Y-%m")
-            latest[record["key"]] = {
+            key = record["key"]
+            history.setdefault(key, {})[version["revision"]] = file
+            if record.get("evidence"):
+                references[key] = [
+                    {**ref, "version_file": history[ref["key"]][ref["revision"]]}
+                    for ref in record["evidence"]
+                ]
+            latest[key] = {
                 "version_file": file,
                 "title": record["title"],
                 "revision": version["revision"],
+                "occurred_at": record["occurred_at"],
+                "state_key": record.get("state_key"),
                 "month": month,
                 "kind": record["kind"],
                 "labels": record["labels"],
             }
-        for axis in ("month", "kind", "people", "devices", "topics", "projects"):
-            view: dict[str, list[str]] = {}
-            for key, meta in latest.items():
-                labels = [meta[axis]] if axis in meta else meta["labels"][axis]
-                for label in dict.fromkeys(labels):
-                    view.setdefault(label, []).append(key)
-            pretty(root / "views" / (axis + ".json"), view)
+        write_views(root / "views", latest, history, references)
         pretty(
             root / "catalog.json",
             {

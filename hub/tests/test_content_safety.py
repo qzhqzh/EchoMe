@@ -33,6 +33,8 @@ def test_documentation_placeholders_are_allowed(content: str) -> None:
     [
         ("-----BEGIN " + "PRIVATE KEY-----\nmaterial", "private_key"),
         ("token=" + "ghp_" + "abcdefghijklmnopqrstuvwxyz123456", "github_token"),
+        ("不要保存eca_" + "x" * 43, "echome_token"),
+        ("ek_agent_" + "a" * 43, "echome_token"),
         ("AWS_ACCESS_KEY_ID=" + "AKIA" + "1234567890ABCDEF", "aws_access_key"),
         ("password=" + "V3ry-Private-Password-9081", "credential_assignment"),
         ("postgresql://user:" + "V3ryPrivate9081@db/prod", "url_credential"),
@@ -49,6 +51,8 @@ def test_realistic_secret_shapes_are_rejected_without_echo(content: str, kind: s
     assert kind in {item["kind"] for item in detail["findings"]}
     assert "V3ry" not in str(detail)
     assert "ghp_" not in str(detail)
+    assert "eca_" not in str(detail)
+    assert "ek_agent_" not in str(detail)
 
 
 def test_sensitive_artifact_path_is_rejected_but_template_is_allowed() -> None:

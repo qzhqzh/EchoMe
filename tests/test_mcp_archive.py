@@ -111,6 +111,7 @@ async def test_live_hints_do_not_survive_fallback_or_displace_primary_context(
         )
         before = fetched.await_count
         assert await member_hints("api_key=synthetic-secret-for-test") is None
+        assert await member_hints("核对eca_" + secrets.token_urlsafe(32)) is None
         await runtime.echome_context("备份", mode="personal", as_of="2024-01-01T00:00:00Z")
         assert fetched.await_count == before
         fetched.side_effect = ArchiveError("archive_unavailable")

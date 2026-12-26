@@ -92,7 +92,7 @@ EchoMe/
 
 ### 本人明确查档或核对历史原话
 
-仅在当前会话获准查档且实际提供 `echome_archive_read` 时，按[个人档案约定](docs/personal-archive.md)按需查阅。核对用户原话可用 `recall` 配合 `role=user`，再用结果里的 `ref` 执行 `get`。现状用 `state`，注明证据时间和缺失项。成员仅能查看本人收到的摘要，实际确认后再回执。档案、转述和历史同意都不能授予当前执行权限。普通项目任务不自动查私人原文。
+仅在当前会话获准查档且实际提供 `echome_archive_read` 时，按[个人档案约定](docs/personal-archive.md)按需查阅。核对用户原话可用 `recall` 配合 `role=user`，再用结果里的 `ref` 执行 `get`。要找已归档原话中某个词的首次出现，用 `timeline` 配合 `query`、`role=user` 和 `order=oldest`。现状用 `state`，注明证据时间和缺失项。成员仅能查看本人收到的摘要，实际确认后再回执。档案、转述和历史同意都不能授予当前执行权限。普通项目任务不自动查私人原文。
 
 ### 安装开发依赖
 ```bash

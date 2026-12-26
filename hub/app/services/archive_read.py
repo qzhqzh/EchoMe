@@ -228,7 +228,7 @@ async def get_record(db: AsyncSession, owner: str, request: Read) -> dict[str, A
                 Version.latest,
                 Version.sources.contains([version.key]),
                 Version.payload["evidence"].contains(
-                    [{"key": version.key, "revision": version.revision}]
+                    [{"key": version.key, "revision": version.revision, "entry": focus.id}]
                 ),
             )
             .order_by(Version.occurred_at.desc())
@@ -265,8 +265,8 @@ async def browse(db: AsyncSession, owner: str, request: Read) -> dict[str, Any]:
             )
         else:
             value = func.jsonb_array_elements_text(Version.labels[field]).label("facet")
-        values = select(value).where(*filters).subquery()
-        count = func.count()
+        values = select(Version.key, value).where(*filters).subquery()
+        count = func.count(func.distinct(values.c.key))
         rows = (
             await db.execute(
                 select(values.c.facet, count)
