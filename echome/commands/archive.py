@@ -201,7 +201,7 @@ def reindex() -> dict[str, Any]:
 @archive_app.command("unpack")
 @command
 def unpack_file(source: Path, directory: Path, sha256: str = typer.Option(...)) -> dict[str, Any]:
-    """Materialize verified text, bytes, version records and six offline directory views."""
+    """Unpack verified text, original bytes, version history and linked offline views."""
     from echome.core.archive_directory import unpack
 
     return unpack(source, directory, sha256)
