@@ -17,6 +17,12 @@ on:
         required: false
         type: string
 
+      prepared:
+        description: "Tag a reviewed release commit with an explicit target and CHANGELOG entry"
+        required: false
+        type: boolean
+        default: false
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -61,6 +67,7 @@ jobs:
           BUMP_TYPE: ${{ inputs.bump }}
           CURRENT_VERSION: ${{ steps.current.outputs.version }}
           TARGET_VERSION: ${{ inputs.target_version }}
+          PREPARED: ${{ inputs.prepared }}
         run: |
           python - <<'PY'
           import os
@@ -74,7 +81,11 @@ jobs:
               raise SystemExit("current version must use numeric X.Y.Z semver")
 
           current = tuple(map(int, current_text.split(".")))
-          if target_text:
+          if os.environ["PREPARED"] == "true":
+              if target_text != current_text:
+                  raise SystemExit("prepared releases must specify the checked-in version")
+              new_version = current_text
+          elif target_text:
               if not semver.fullmatch(target_text):
                   raise SystemExit("target_version must use numeric X.Y.Z semver")
               target = tuple(map(int, target_text.split(".")))
@@ -99,14 +110,17 @@ jobs:
           PY
 
       - name: Update version in pyproject.toml
+        if: ${{ !inputs.prepared }}
         run: |
           sed -i "s/version = \"${{ steps.current.outputs.version }}\"/version = \"${{ steps.bump.outputs.version }}\"/" pyproject.toml
 
       - name: Update version in __init__.py
+        if: ${{ !inputs.prepared }}
         run: |
           echo '__version__ = "${{ steps.bump.outputs.version }}"' > echome/__init__.py
 
       - name: Update MCP and Hub runtime versions
+        if: ${{ !inputs.prepared }}
         run: |
           sed -i 's/__version__ = "${{ steps.current.outputs.version }}"/__version__ = "${{ steps.bump.outputs.version }}"/' echome_mcp/__init__.py
           sed -i 's/app_version: str = "${{ steps.current.outputs.version }}"/app_version: str = "${{ steps.bump.outputs.version }}"/' hub/app/core/config.py
@@ -118,7 +132,11 @@ jobs:
       - name: Synchronize lockfile
         run: |
           pip install uv
-          uv lock --default-index https://pypi.org/simple
+          if [ "${{ inputs.prepared }}" = "true" ]; then
+            uv lock --check --default-index https://pypi.org/simple
+          else
+            uv lock --default-index https://pypi.org/simple
+          fi
 
       - name: Verify release version files
         env:
@@ -166,39 +184,44 @@ jobs:
           PY
           python scripts/check_project_truth.py
 
-      - name: Generate changelog
-        id: changelog
+      - name: Prepare public release notes
+        env:
+          RELEASE_VERSION: ${{ steps.bump.outputs.version }}
+          PREPARED: ${{ inputs.prepared }}
         run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-          if [ -z "$PREV_TAG" ]; then
-            COMMITS=$(git log --oneline --no-merges | head -50)
-          else
-            COMMITS=$(git log --oneline --no-merges "${PREV_TAG}..HEAD")
-          fi
+          python - <<'PY'
+          import os
+          import subprocess
+          from pathlib import Path
 
-          echo "## v${{ steps.bump.outputs.version }}" > /tmp/changelog_entry.md
-          echo "" >> /tmp/changelog_entry.md
-          echo "$COMMITS" | while read -r line; do
-            echo "- $line" >> /tmp/changelog_entry.md
-          done
-          echo "" >> /tmp/changelog_entry.md
-
-          if [ -f CHANGELOG.md ]; then
-            cat /tmp/changelog_entry.md CHANGELOG.md > /tmp/new_changelog.md
-            mv /tmp/new_changelog.md CHANGELOG.md
-          else
-            mv /tmp/changelog_entry.md CHANGELOG.md
-          fi
-
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          cat /tmp/changelog_entry.md >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          version = os.environ["RELEASE_VERSION"]
+          tag = f"v{version}"
+          if subprocess.check_output(["git", "tag", "--list", tag]):
+              raise SystemExit("release tag already exists")
+          changelog = Path("CHANGELOG.md")
+          previous = changelog.read_text(encoding="utf-8") if changelog.exists() else ""
+          heading = f"## {tag}\n"
+          if os.environ["PREPARED"] == "true":
+              if not previous.startswith(heading):
+                  raise SystemExit("expected reviewed release notes at the top of CHANGELOG.md")
+              entry = previous.split("\n## ", 1)[0].rstrip() + "\n"
+              if not entry.removeprefix(heading).strip():
+                  raise SystemExit("missing release notes")
+          else:
+              # Commit titles may contain internal details. Never copy them into public notes.
+              url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+              entry = f"{heading}\n[Source and change history]({url}/commits/{tag})\n"
+              changelog.write_text(entry + "\n" + previous, encoding="utf-8")
+          Path(os.environ["RUNNER_TEMP"], "release.md").write_text(entry, encoding="utf-8")
+          PY
 
       - name: Install build tools
         run: pip install build
 
       - name: Build package
-        run: python -m build
+        run: |
+          python -m build
+          python scripts/check_release_artifacts.py
 
       - name: Smoke test
         run: |
@@ -210,6 +233,7 @@ jobs:
           /tmp/echome-release-test/bin/python scripts/check_doc_contracts.py --surface client
 
       - name: Commit version bump + changelog
+        if: ${{ !inputs.prepared }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -222,14 +246,21 @@ jobs:
 
       - name: Push commit and tag
         run: |
-          git push --atomic origin HEAD:main "v${{ steps.bump.outputs.version }}"
+          if [ "${{ inputs.prepared }}" = "true" ]; then
+            git diff --exit-code --quiet HEAD
+            git fetch origin main
+            test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+            git push origin "refs/tags/v${{ steps.bump.outputs.version }}"
+          else
+            git push --atomic origin HEAD:main "v${{ steps.bump.outputs.version }}"
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: "v${{ steps.bump.outputs.version }}"
           name: "v${{ steps.bump.outputs.version }}"
-          body: ${{ steps.changelog.outputs.notes }}
+          body_path: ${{ runner.temp }}/release.md
           draft: false
           prerelease: false
 

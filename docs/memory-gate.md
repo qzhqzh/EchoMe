@@ -8,7 +8,7 @@
 
 ## 本地记忆提案箱
 
-此功能在 v1.10.0 之后加入源码，适用于 Linux / macOS。先登录 Hub，在仓库根目录运行 `uv run --locked echome proposal list`。成功时返回 JSON 清单，空箱返回 `[]`。以下命令假设已经在这个版本的环境中。
+此功能从 v1.11.0 起随 CLI 发布，适用于 Linux / macOS。先登录 Hub，在仓库根目录运行 `uv run --locked echome proposal list`。成功时返回 JSON 清单，空箱返回 `[]`。以下命令假设已经在这个版本的环境中。
 
 ```bash
 printf '%s\n' '项目文档使用短标题' | echome proposal add

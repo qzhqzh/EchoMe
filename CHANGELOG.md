@@ -1,3 +1,11 @@
+## v1.11.0
+
+- Added an opt-in personal archive for attributed conversations, journals and documents. Search original sources, follow corrections over time and export a portable copy.
+- Added recipient-specific notices with explicit acknowledgement and revocation. Ordinary Hub credentials and shared MCP sessions have no archive access.
+- Added the knowledge workbench, local proposal review and evidence-based context selection. Automatic collection remains off by default.
+- Upgrading the Hub from schema 021 to 022 adds five empty tables and indexes. Back up the database first. No historical data is imported and no new access is granted. [Upgrade and recovery](https://github.com/qzhqzh/EchoMe/blob/v1.11.0/docs/personal-archive.md).
+- Install the CLI and MCP server with `pip install --upgrade echome==1.11.0`. The Web console is available as a prebuilt package with this release.
+
 ## v1.10.0
 
 - c508c0a feat: add AI-editable card library (#120)

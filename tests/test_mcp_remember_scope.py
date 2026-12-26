@@ -12,15 +12,15 @@ from echome_mcp.tools import remember
 @pytest.mark.parametrize("kind", sorted(remember.VALID_TYPES))
 async def test_every_type_retains_canonical_project_scope(monkeypatch, kind):
     client = AsyncMock()
-    client.get_project.return_value = {"id": "OKB"}
+    client.get_project.return_value = {"id": "DMB"}
     client.create_memory.return_value = {"id": "memory"}
     monkeypatch.setattr(remember, "MCPHubClient", lambda: client)
-    result = await remember.echome_remember("Rule", "Verify evidence", kind, [], "L1", "legacy-okb")
+    result = await remember.echome_remember("Rule", "Verify evidence", kind, [], "L1", "legacy-dmb")
     assert "Memory saved" in result
     payload = client.create_memory.call_args.args[0]
     assert payload["type"] == kind and payload["layer"] == "L1"
     assert payload["status"] == "ai_review"
-    assert payload["scope"] == {"global": False, "projects": ["OKB"], "exclude_projects": []}
+    assert payload["scope"] == {"global": False, "projects": ["DMB"], "exclude_projects": []}
     client.create_project.assert_not_called()
 
 

@@ -7,7 +7,7 @@
 | 顺序 | 级别 | Issue | 本轮实现 | 验证证据 |
 |---|---|---|---|---|
 | 1 | P1 | [#86 MCP 初始化](https://github.com/qzhqzh/EchoMe/issues/86) | 确认当前执行沙箱的异步 stdio 限制；保留有效入口，新增安装 smoke 并接入 CI | 干净 wheel、非源码 cwd，CLI/module × core/full 四组 initialize、list、capabilities 全通过 |
-| 2 | P1 | [#108 多仓库身份](https://github.com/qzhqzh/EchoMe/issues/108) | 从显式本机绝对目录采集该仓库 Git 信号；api/web 父项目仅作为待确认候选 | 真 Git fixture + PostgreSQL OKB 双路径/双 remote/alias；歧义不创建，未知项目不混入宿主目录 |
+| 2 | P1 | [#108 多仓库身份](https://github.com/qzhqzh/EchoMe/issues/108) | 从显式本机绝对目录采集该仓库 Git 信号；api/web 父项目仅作为待确认候选 | 真 Git fixture + PostgreSQL 示例项目 双路径/双 remote/alias；歧义不创建，未知项目不混入宿主目录 |
 | 3 | P1 | [#109 项目排除](https://github.com/qzhqzh/EchoMe/issues/109) | Memory list/search/render/compiler 共用排除条件；全局静态文件省略带项目例外的规则 | 真实 JWT/REST/SQL 验证 canonical 与 legacy alias、允许项目、跨用户隔离 |
 | 4 | P1 | [#110 向量写回](https://github.com/qzhqzh/EchoMe/issues/110) | 按 ID + 当前完整 embedding 文本做原子条件写回；跳过失活/被替代目标；sync 改正文清空旧向量 | 受控并发覆盖新内容、元数据变更、归档、deprecated、删除、替代 6 种情况；保留业务 updated_at |
 | 5 | P1 | [#111 最终输出预算](https://github.com/qzhqzh/EchoMe/issues/111) | 可选 compact 投影、完整输出统计与同用户诊断；必要规则放不下时明确失败 | 4 路由 × 3 策略、低预算、中英文大正文、旧 Hub/缓存附加开销；run 区分编译选中与实际交付 IDs |

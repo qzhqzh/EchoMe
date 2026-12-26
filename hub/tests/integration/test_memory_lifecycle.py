@@ -15,23 +15,23 @@ async def seed_projects(database, user_id):
     async with database() as session:
         session.add_all(
             [
-                Project(id="OKB", name="OKB", user_id=user_id),
+                Project(id="DMB", name="DMB", user_id=user_id),
                 Project(id="other", name="Other", user_id=user_id),
                 Project(id="foreign", name="Foreign", user_id="another-user"),
             ]
         )
         await session.flush()
         for kind, value in [
-            ("legacy_id", "legacy-okb"),
-            ("path", "/workspace/okb/api"),
-            ("path", "/workspace/okb/web"),
-            ("git_remote", "https://example.test/okb/api.git"),
-            ("git_remote", "https://example.test/okb/web.git"),
+            ("legacy_id", "legacy-dmb"),
+            ("path", "/workspace/dmb/api"),
+            ("path", "/workspace/dmb/web"),
+            ("git_remote", "https://example.test/dmb/api.git"),
+            ("git_remote", "https://example.test/dmb/web.git"),
         ]:
             session.add(
                 ProjectAlias(
                     user_id=user_id,
-                    canonical_project_id="OKB",
+                    canonical_project_id="DMB",
                     alias_type=kind,
                     alias_value=value,
                     normalized_value=normalize_project_hint(value, kind),
@@ -48,10 +48,10 @@ async def test_aliases_exclusions_and_user_isolation(api, database, test_user_id
     await seed_projects(database, test_user_id)
     async with database() as session:
         for title, scopes, excluded, global_, owner in [
-            ("scope visible", ["OKB"], [], False, test_user_id),
-            ("scope excluded canonical", ["OKB"], ["OKB"], False, test_user_id),
-            ("scope excluded legacy", [], ["legacy-okb"], True, test_user_id),
-            ("scope foreign secret", ["OKB"], [], False, "another-user"),
+            ("scope visible", ["DMB"], [], False, test_user_id),
+            ("scope excluded canonical", ["DMB"], ["DMB"], False, test_user_id),
+            ("scope excluded legacy", [], ["legacy-dmb"], True, test_user_id),
+            ("scope foreign secret", ["DMB"], [], False, "another-user"),
         ]:
             session.add(
                 Memory(
@@ -67,12 +67,12 @@ async def test_aliases_exclusions_and_user_isolation(api, database, test_user_id
             )
         await session.commit()
     for hint in [
-        "OKB",
-        "legacy-okb",
-        "/workspace/okb/api",
-        "/workspace/okb/web",
-        "https://example.test/okb/api.git",
-        "https://example.test/okb/web.git",
+        "DMB",
+        "legacy-dmb",
+        "/workspace/dmb/api",
+        "/workspace/dmb/web",
+        "https://example.test/dmb/api.git",
+        "https://example.test/dmb/web.git",
     ]:
         responses = [
             await api.post("memories/search", json={"query": "scope", "project_id": hint}),
@@ -98,7 +98,7 @@ async def test_aliases_exclusions_and_user_isolation(api, database, test_user_id
     assert "scope excluded legacy" not in global_render.text
     # Explicit conflicting identities require confirmation; no project is created.
     async with database() as session:
-        ambiguous = await discover_projects(session, test_user_id, ["OKB", "other"])
+        ambiguous = await discover_projects(session, test_user_id, ["DMB", "other"])
         assert ambiguous.resolution is None
         foreign = await discover_projects(session, test_user_id, ["foreign"])
         assert foreign.resolution is None
@@ -209,7 +209,7 @@ async def test_complete_output_budget_and_diagnostics(
         "max_output_tokens": 6000,
     }
     if mode != "personal":
-        body["project_hint"] = "OKB"
+        body["project_hint"] = "DMB"
     if mode == "impact":
         body["changed_paths"] = ["api/main.py"]
     response = await api.post("context", json=body)

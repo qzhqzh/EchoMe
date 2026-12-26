@@ -903,7 +903,7 @@ async def test_browser_wrapping_does_not_change_query_or_same_task_cache(
 ) -> None:
     requests = transport()
     state_dir = tmp_path / "state"
-    task = "修复登录页面，保留 https://bwm.example.test/login 入口"
+    task = "修复登录页面，保留 https://portal.example.test/login 入口"
     for index in range(2):
         raw = (
             '<in-app-browser-context source="ambient-ui-state">\n'
@@ -1015,25 +1015,25 @@ async def test_old_hub_does_not_retry_full_context_and_records_missing_discovery
 def test_project_discovery_reference_keeps_canonical_identity() -> None:
     payload = empty_context() | {
         "scope": "project",
-        "project_resolution": {"canonical_project_id": "qzhqzh/biomed"},
+        "project_resolution": {"canonical_project_id": "sample-org/demoapp"},
     }
     reference = task_hook._context_index(payload)["project_reference"]
-    assert reference["project_hint"] == "qzhqzh/biomed"
+    assert reference["project_hint"] == "sample-org/demoapp"
     assert reference["tool"] == "echome_context" and reference["needs_expansion"] is True
 
 
 def test_discovery_keeps_policy_warning_scope_and_knowledge_review_state() -> None:
     payload = context()
     intervention = {"action": "warn", "reason": "conflicting evidence; verify before reuse"}
-    scope = {"global": False, "projects": ["qzhqzh/biomed"]}
+    scope = {"global": False, "projects": ["sample-org/demoapp"]}
     payload["memories"][0].update({"intervention": intervention, "scope": scope})
     payload["knowledge_refs"][0]["review_state"] = "disputed"
     payload["scope"] = "project"
-    payload["project_resolution"] = {"canonical_project_id": "qzhqzh/biomed"}
+    payload["project_resolution"] = {"canonical_project_id": "sample-org/demoapp"}
     payload["project_reference"] = {
         "read": {
             "tool": "echome_context",
-            "arguments": {"project_hint": "qzhqzh/biomed", "mode": "project"},
+            "arguments": {"project_hint": "sample-org/demoapp", "mode": "project"},
         },
         "notice": "Supply the current task when expanding these project constraints.",
     }
@@ -1048,14 +1048,14 @@ def test_discovery_keeps_policy_warning_scope_and_knowledge_review_state() -> No
 def test_discovery_omits_empty_envelopes_and_repeated_project_identity() -> None:
     read = {
         "tool": "echome_context",
-        "arguments": {"project_hint": "qzhqzh/BioWorkflowManage", "mode": "project", "as_of": None},
+        "arguments": {"project_hint": "sample-org/StudioPipeline", "mode": "project", "as_of": None},
     }
     payload = empty_context() | {
         "scope": "project",
         "project_resolution": {
             "status": "resolved",
             "auto_resolved": True,
-            "canonical_project_id": "qzhqzh/BioWorkflowManage",
+            "canonical_project_id": "sample-org/StudioPipeline",
             "project_context_available": True,
             "requires_confirmation": False,
         },
@@ -1067,7 +1067,7 @@ def test_discovery_omits_empty_envelopes_and_repeated_project_identity() -> None
     reference = result["project_reference"]
     assert "tool" not in reference and "project_hint" not in reference
     assert reference["read"] == read  # Including optional null read arguments.
-    assert json.dumps(result).count("qzhqzh/BioWorkflowManage") == 1
+    assert json.dumps(result).count("sample-org/StudioPipeline") == 1
     assert "Not a complete constraint pack" in result["notice"]
 
 
@@ -1130,13 +1130,13 @@ async def test_discovery_adds_only_sanitized_origin_without_persisting_credentia
     git.mkdir()
     (git / "config").write_text(
         '[remote "origin"]\n'
-        "url = https://SYNTHETIC_USER:SYNTHETIC_PASSWORD@github.com/qzhqzh/biomed.git?token=SYNTHETIC_QUERY\n"
+        "url = https://SYNTHETIC_USER:SYNTHETIC_PASSWORD@github.com/sample-org/demoapp.git?token=SYNTHETIC_QUERY\n"
     )
     requests = transport()
     state_dir = tmp_path / "state"
     await run_hook(event(tmp_path), config=CONFIG, state_dir=state_dir, now=NOW)
     body = json.loads(requests[-1].content)
     assert body["project_hint"] == str(tmp_path)
-    assert body["project_hints"] == ["https://github.com/qzhqzh/biomed.git"]
+    assert body["project_hints"] == ["https://github.com/sample-org/demoapp.git"]
     assert "SYNTHETIC_" not in requests[-1].content.decode()
     assert "SYNTHETIC_" not in next(state_dir.glob("*.json")).read_text()

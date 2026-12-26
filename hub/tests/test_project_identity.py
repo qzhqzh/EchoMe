@@ -658,9 +658,9 @@ async def test_git_identity_update_rejects_alias_owned_by_another_project() -> N
 @pytest.mark.asyncio
 async def test_discovery_auto_resolves_unique_environment_path_variant() -> None:
     project = Project(
-        id="bycrm",
+        id="democrm",
         user_id="user",
-        name="bycrm",
+        name="democrm",
         kind="repository",
         path_patterns=[],
     )
@@ -677,11 +677,11 @@ async def test_discovery_auto_resolves_unique_environment_path_variant() -> None
         "app.services.project_identity.resolve_project",
         new=AsyncMock(side_effect=HTTPException(status_code=404, detail="Project not found")),
     ):
-        discovery = await discover_projects(session, "user", ["/srv/bycrm-dev"])
+        discovery = await discover_projects(session, "user", ["/srv/democrm-dev"])
 
     assert discovery.status == "resolved"
     assert discovery.resolution is not None
-    assert discovery.resolution.project.id == "bycrm"
+    assert discovery.resolution.project.id == "democrm"
     assert discovery.resolution.matched_by.startswith("discovery:")
     assert discovery.payload()["auto_resolved"] is True
 
@@ -689,7 +689,7 @@ async def test_discovery_auto_resolves_unique_environment_path_variant() -> None
 @pytest.mark.asyncio
 @pytest.mark.parametrize("component", ["api", "web"])
 async def test_logical_project_parent_is_a_recovery_candidate(component) -> None:
-    project = Project(id="OKB", name="OKB", user_id="user", kind="repository", path_patterns=[])
+    project = Project(id="DMB", name="DMB", user_id="user", kind="repository", path_patterns=[])
     session = AsyncMock()
     session.execute = AsyncMock(side_effect=[
         _scalar_result([project]), _scalar_result([]), _scalar_result([]),
@@ -698,10 +698,10 @@ async def test_logical_project_parent_is_a_recovery_candidate(component) -> None
         "app.services.project_identity.resolve_project",
         new=AsyncMock(side_effect=HTTPException(status_code=404, detail="Project not found")),
     ):
-        discovery = await discover_projects(session, "user", [f"/workspace/okb/{component}"])
+        discovery = await discover_projects(session, "user", [f"/workspace/dmb/{component}"])
     assert discovery.status == "needs_confirmation"
     assert discovery.resolution is None
-    assert discovery.candidates[0].project.id == "OKB"
+    assert discovery.candidates[0].project.id == "DMB"
     assert "project_id:repository_parent_identity" in discovery.candidates[0].matched_by
     assert discovery.payload()["create_proposal"] is None
 

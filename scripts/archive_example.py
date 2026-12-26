@@ -54,7 +54,7 @@ def records(prior: Json) -> Json:
             ]
         ],
     }
-    receipt = "合成收货联 HD-0125\n品名 海岬硬盘\n数量 4 块\n状态 签收\n"
+    receipt = "合成收货联 HD-0125\n品名 海岬硬盘\n数量 6 块\n状态 签收\n"
     raw = receipt.encode()
     document = {
         "key": "receipt",
@@ -79,7 +79,7 @@ def records(prior: Json) -> Json:
         "title": "退盘与资料迁移",
         "occurred_at": prior["occurred_at"],
         "labels": LABELS,
-        "summary": "用户报告退回四块盘并迁过资料。收货联记载签收四块，备份目标停用。",
+        "summary": "用户报告退回六块盘并迁过资料。收货联记载签收六块，备份目标停用。",
         "unknowns": prior["unknowns"],
         "status": "reported",
         "evidence": [
@@ -156,13 +156,13 @@ def guide(staging: Path, links: list[Json]) -> None:
             f"- [{record['title']}](plain/{ref['version_file']}) · "
             f"[原文](plain/texts/{item['text_sha256']}.txt) · {item['role']} · {item['at']}"
         )
-    header = """# 四块盘退回以后
+    header = """# 六块盘退回以后
 
 这是一份虚构档案。所有聊天、人物、单据和设备均为演示资料。
 
 ## 新会话该怎样回答
 
-**盘退了吗，资料迁到哪里了？** 用户说已经退了四块盘，资料迁过。收货联有四块的签收记录。目的地和完整性验收结果仍然没有依据。
+**盘退了吗，资料迁到哪里了？** 用户说已经退了六块盘，资料迁过。收货联有六块的签收记录。目的地和完整性验收结果仍然没有依据。
 
 **还可以把 QZ-007 当备份目标吗？** 11 月曾经允许，12 月 25 日下午两点起明确停用。查今天的状态要取后一次记录。
 

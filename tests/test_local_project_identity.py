@@ -11,11 +11,11 @@ from echome_mcp import runtime
 
 @pytest.mark.parametrize("component", ["api", "web"])
 def test_explicit_path_adds_its_own_git_remote_and_root(tmp_path, monkeypatch, component):
-    repository = tmp_path / "okb" / component
+    repository = tmp_path / "dmb" / component
     repository.mkdir(parents=True)
     nested = repository / "src"
     nested.mkdir()
-    remote = f"https://example.com/okbox/{component}.git"
+    remote = f"https://example.com/demobox/{component}.git"
     subprocess.run(["git", "init", "-q", str(repository)], check=True)
     subprocess.run(["git", "-C", str(repository), "remote", "add", "origin", remote], check=True)
     captured = {}
@@ -35,7 +35,7 @@ def test_explicit_path_adds_its_own_git_remote_and_root(tmp_path, monkeypatch, c
     assert captured["project_hints"] == [remote, str(repository)]
 
 
-@pytest.mark.parametrize("hint", ["OKB", "/missing/okb/api", "git@example.com:okbox/api.git"])
+@pytest.mark.parametrize("hint", ["DMB", "/missing/dmb/api", "git@example.com:demobox/api.git"])
 def test_nonlocal_identity_never_uses_host_cwd(monkeypatch, hint):
     local_hints = AsyncMock()
 

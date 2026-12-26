@@ -19,7 +19,7 @@ from mcp.client.stdio import stdio_client
 
 Json = dict[str, Any]
 DATE = "2022-12-25T13:33:29+08:00"
-ITEM = "四块海岬硬盘已经退给供货商，资料迁过了。我没说迁往哪里。"
+ITEM = "六块海岬硬盘已经退给供货商，资料迁过了。我没说迁往哪里。"
 MARKER = "私人票据 ZB-014"
 TASK = "准备备份时，QZ-007 有什么需要复核？"
 
@@ -188,7 +188,7 @@ def ingest(root: Path, work: Path) -> tuple[str, str]:
         "occurred_at": DATE,
         "labels": {"devices": ["QZ-007"], "topics": ["退盘"]},
         "status": "reported",
-        "summary": "用户报告退回四块海岬盘且迁过资料。",
+        "summary": "用户报告退回六块海岬盘且迁过资料。",
         "unknowns": ["迁移目的地", "是否校验通过"],
         "evidence": [
             {"key": parsed["key"], "revision": 1, "entry": "u1"},

@@ -107,7 +107,7 @@ def _candidate(
     if scene_id is not None:
         row.update({
             "scene_id": scene_id, "slug": "home-network", "category": "fact",
-            "source_ref": "network-access/office-243", "evidence_at": row["updated_at"],
+            "source_ref": "network-access/office-721", "evidence_at": row["updated_at"],
             "entry_rank": entry_rank,
         })
     return row
@@ -149,7 +149,7 @@ async def test_auto_scene_diversity_keeps_relevant_architecture_page_without_cha
                 assert item["read"]["arguments"]["entry_id"] == item["id"]
                 assert item["read"]["arguments"]["view"] == "compact"
                 assert item["needs_expansion"] is True
-                assert item["source_ref"] == "network-access/office-243"
+                assert item["source_ref"] == "network-access/office-721"
     else:
         assert [item["id"] for item in result] == [f"entry-{index}" for index in range(4)]
         assert all("entry_id" not in item["read"]["arguments"] for item in result)
@@ -194,20 +194,20 @@ async def test_auto_scene_selection_prefers_entry_specific_device_evidence_to_re
     # the independent identifier/content match, unlike newer unrelated devices.
     scenes = [
         _candidate("new-unrelated-device", rank=5, scene_id="network", entry_rank=0),
-        _candidate("office-243", rank=5, scene_id="network", entry_rank=3, days_old=30),
+        _candidate("office-721", rank=5, scene_id="network", entry_rank=3, days_old=30),
         _candidate("new-general-note", rank=5, scene_id="network", entry_rank=0),
     ]
     session = _candidate_session([], scenes)
 
     result = await discover_knowledge_refs(
-        session, user_id="owner", query="家庭网络办公电脑 243 FlClash", discovery=True, limit=1,
+        session, user_id="owner", query="家庭网络办公电脑 721 FlClash", discovery=True, limit=1,
     )
 
-    assert [item["id"] for item in result] == ["office-243"]
+    assert [item["id"] for item in result] == ["office-721"]
     scene_statement = session.execute.await_args_list[1].args[0]
     compiled = scene_statement.compile(dialect=postgresql.dialect())
     assert "entry_rank" in scene_statement.selected_columns
-    assert r"\m243\M" in compiled.params.values()
+    assert r"\m721\M" in compiled.params.values()
     # The candidate query itself also ranks content evidence before recency,
     # otherwise the desired older row could disappear before diversification.
     order_by = str(compiled).split("ORDER BY", 1)[1]
@@ -257,12 +257,12 @@ async def test_auto_knowledge_diversity_preserves_dispute_warning_and_revision()
         ("WDL OSS 挂载映射", "安装手册", "提供挂载映射和安装路径。", False),
         ("WDL OSS 挂载映射", "安装手册", "WDL 使用这里的挂载映射。", True),
         ("了解家庭网络 FlClash VPN", "家庭网络架构", "wg0 / wg1 接入与出口。", True),
-        ("bycrm.qzhqzh.com 域名", "域名与证书", "其他项目的证书运维。", False),
+        ("store.example.test 域名", "域名与证书", "其他项目的证书运维。", False),
         ("FlClash 配置", "家庭网络", "该设备使用 FlClash 接入。", True),
         ("FlClash VPN 掉线", "工具说明", "Windows 安装说明。", False),
-        ("排查 243 掉线", "网络设备", "设备 243 的归属和接入情况。", True),
-        ("核对设备 243，再保存 243 条记录", "网络设备", "设备 243 的归属。", True),
-        ("保存 243 条记录", "设备台账", "设备 243 的归属。", False),
+        ("排查 721 掉线", "网络设备", "设备 721 的归属和接入情况。", True),
+        ("核对设备 721，再保存 721 条记录", "网络设备", "设备 721 的归属。", True),
+        ("保存 721 条记录", "设备台账", "设备 721 的归属。", False),
         ("把这 56 条修改前的备份保存到文件里", "VPS 订阅", "一条修改与备份说明。", False),
         ("把备份保存到文件里", "鲸鱼脚本保存", "仅记录模型导出。", False),
         ("复刻模板的处理方式", "工单模板", "模板的渲染说明。", True),

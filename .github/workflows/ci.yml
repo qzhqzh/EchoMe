@@ -83,6 +83,7 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v6
       - run: uv build
+      - run: python scripts/check_release_artifacts.py
       - run: uv venv /tmp/echome-wheel-test
       - run: uv pip install --python /tmp/echome-wheel-test/bin/python dist/*.whl
       - run: /tmp/echome-wheel-test/bin/echome --help

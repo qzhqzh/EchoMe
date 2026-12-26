@@ -16,8 +16,8 @@ def write_config(directory: Path, remote: str) -> None:
 @pytest.mark.parametrize(
     ("remote", "expected"),
     [
-        ("https://github.com/qzhqzh/biomed.git", "https://github.com/qzhqzh/biomed.git"),
-        ("git@github.com:qzhqzh/biomed.git", "ssh://github.com/qzhqzh/biomed.git"),
+        ("https://github.com/sample-org/demoapp.git", "https://github.com/sample-org/demoapp.git"),
+        ("git@github.com:sample-org/demoapp.git", "ssh://github.com/sample-org/demoapp.git"),
         (
             "ssh://git@git.example.test:2222/team/repo.git",
             "ssh://git.example.test:2222/team/repo.git",
@@ -148,7 +148,7 @@ def test_commondir_is_not_followed_recursively(tmp_path: Path) -> None:
 
 
 def test_no_git_metadata_does_not_guess_from_directory_name(tmp_path: Path) -> None:
-    cwd = tmp_path / "biomed"
+    cwd = tmp_path / "demoapp"
     cwd.mkdir()
     assert local_project_hints(str(cwd)) == []
     assert local_project_hints("relative/path") == []

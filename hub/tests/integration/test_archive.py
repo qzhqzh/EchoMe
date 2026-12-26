@@ -207,7 +207,7 @@ async def test_a01_a02_speaker_anchor_long_text_and_no_inferred_authority(a: Arc
 async def test_a03_a04_no_project_many_sources_one_event_and_unknowns(a: Archive) -> None:
     result = await a.write(
         claim(refs=("one", "two", "log")),
-        source(text="四块磁盘我退掉了。"),
+        source(text="六块磁盘我退掉了。"),
         source("two", "我说过数据迁走了，去哪要查。", LATER),
         source("log", "迁移待核。", THEN, "journal"),
     )

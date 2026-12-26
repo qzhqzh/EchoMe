@@ -85,8 +85,8 @@ def test_related_note_needs_the_same_identifier_and_a_second_heading_signal() ->
 
 
 def test_weak_global_matches_respect_identifiers_and_keep_protected_evidence() -> None:
-    wrong = _memory("设备同步", "端口 72440")
-    number = _memory("设备同步", "编号 244 的证书")
+    wrong = _memory("设备同步", "端口 77220")
+    number = _memory("设备同步", "编号 722 的证书")
     local = _memory("设备同步", "项目专用")
     local.scope_global = False
     mandatory = _memory("设备同步", "不可覆盖")
@@ -94,9 +94,9 @@ def test_weak_global_matches_respect_identifiers_and_keep_protected_evidence() -
     core = _memory("设备同步", "首要事项")
     core.is_core = True
     rows = [(m, 0.54) for m in (wrong, number, local, mandatory, core)]
-    assert _adapt("Orbit 对接设备 244", rows, 5, 5) == [number, local, mandatory, core]
-    assert _adapt("Orbit 对接设备 244", rows[:1], 1, 1, vector_available=False) == [wrong]
-    assert _adapt("Orbit 对接设备 244", [(wrong, 0.69)], 1, 1) == [wrong]
+    assert _adapt("Orbit 对接设备 722", rows, 5, 5) == [number, local, mandatory, core]
+    assert _adapt("Orbit 对接设备 722", rows[:1], 1, 1, vector_available=False) == [wrong]
+    assert _adapt("Orbit 对接设备 722", [(wrong, 0.69)], 1, 1) == [wrong]
 
 
 def test_extra_requires_the_specific_component_even_when_tags_match() -> None:

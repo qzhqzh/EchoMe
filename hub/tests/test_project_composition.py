@@ -60,36 +60,36 @@ def test_project_create_defaults_to_repository_for_existing_clients() -> None:
 
 
 def test_changed_paths_match_absolute_alias_and_workspace_relative_path() -> None:
-    project = _project("tumor_api", "repository")
+    project = _project("store_api", "repository")
 
     assert project_matches_changed_paths(
         project,
-        ["/home/zhuqin/project/zhenyuan/tumor_api"],
-        ["/home/zhuqin/project/zhenyuan/tumor_api/app/main.py"],
+        ["/home/sample/work/sample/store_api"],
+        ["/home/sample/work/sample/store_api/app/main.py"],
     )
     assert project_matches_changed_paths(
         project,
-        ["/home/zhuqin/project/zhenyuan/tumor_api"],
-        ["tumor_api/app/main.py"],
+        ["/home/sample/work/sample/store_api"],
+        ["store_api/app/main.py"],
     )
     assert not project_matches_changed_paths(
         project,
-        ["/home/zhuqin/project/zhenyuan/tumor_api"],
-        ["tumor_html/src/App.vue"],
+        ["/home/sample/work/sample/store_api"],
+        ["store_html/src/App.vue"],
     )
 
-    project.path_patterns = ["/work/zhenyuan/tumor_api/**"]
+    project.path_patterns = ["/work/sample/store_api/**"]
     assert project_matches_changed_paths(
         project,
         [],
-        ["tumor_api/app/main.py"],
+        ["store_api/app/main.py"],
     )
 
 
 @pytest.mark.asyncio
 async def test_repository_scope_inherits_workspace_without_siblings() -> None:
-    workspace = _project("zhenyuan-tumor-suite", "workspace")
-    repository = _project("tumor_api", "repository")
+    workspace = _project("sample-store-suite", "workspace")
+    repository = _project("store_api", "repository")
     relation = ProjectRelation(
         user_id="user",
         parent_project_id=workspace.id,
@@ -105,8 +105,8 @@ async def test_repository_scope_inherits_workspace_without_siblings() -> None:
             _result([workspace]),
             _result(
                 [
-                    _alias(repository.id, "legacy_id", "tumor-api-legacy"),
-                    _alias(workspace.id, "name", "zhenyuan"),
+                    _alias(repository.id, "legacy_id", "store-api-legacy"),
+                    _alias(workspace.id, "name", "sample"),
                 ]
             ),
         ]
@@ -119,18 +119,18 @@ async def test_repository_scope_inherits_workspace_without_siblings() -> None:
     assert scope.selected_child_project_ids == ()
     assert set(scope.memory_scope_ids) == {
         repository.id,
-        "tumor-api-legacy",
+        "store-api-legacy",
         workspace.id,
-        "zhenyuan",
+        "sample",
     }
-    assert "tumor_html" not in scope.memory_scope_ids
+    assert "store_html" not in scope.memory_scope_ids
 
 
 @pytest.mark.asyncio
 async def test_workspace_scope_selects_only_child_matching_changed_paths() -> None:
-    workspace = _project("zhenyuan-tumor-suite", "workspace")
-    api = _project("tumor_api", "repository")
-    html = _project("tumor_html", "repository")
+    workspace = _project("sample-store-suite", "workspace")
+    api = _project("store_api", "repository")
+    html = _project("store_html", "repository")
     relations = [
         ProjectRelation(
             user_id="user",
@@ -143,8 +143,8 @@ async def test_workspace_scope_selects_only_child_matching_changed_paths() -> No
         for child in (api, html)
     ]
     aliases = [
-        _alias(api.id, "path", "/work/zhenyuan/tumor_api"),
-        _alias(html.id, "path", "/work/zhenyuan/tumor_html"),
+        _alias(api.id, "path", "/work/sample/store_api"),
+        _alias(html.id, "path", "/work/sample/store_html"),
     ]
     session = AsyncMock()
     session.execute = AsyncMock(
@@ -159,7 +159,7 @@ async def test_workspace_scope_selects_only_child_matching_changed_paths() -> No
         session,
         "user",
         workspace,
-        ["tumor_html/src/App.vue"],
+        ["store_html/src/App.vue"],
     )
 
     assert scope.canonical_project_ids == (workspace.id, html.id)
@@ -169,8 +169,8 @@ async def test_workspace_scope_selects_only_child_matching_changed_paths() -> No
 
 @pytest.mark.asyncio
 async def test_workspace_scope_without_changed_paths_does_not_load_children() -> None:
-    workspace = _project("zhenyuan-tumor-suite", "workspace")
-    child = _project("tumor_api", "repository")
+    workspace = _project("sample-store-suite", "workspace")
+    child = _project("store_api", "repository")
     relation = ProjectRelation(
         user_id="user",
         parent_project_id=workspace.id,
@@ -184,7 +184,7 @@ async def test_workspace_scope_without_changed_paths_does_not_load_children() ->
         side_effect=[
             _result([relation]),
             _result([child]),
-            _result([_alias(child.id, "path", "/work/zhenyuan/tumor_api")]),
+            _result([_alias(child.id, "path", "/work/sample/store_api")]),
         ]
     )
 
@@ -196,17 +196,17 @@ async def test_workspace_scope_without_changed_paths_does_not_load_children() ->
 
 def test_memory_scope_tier_prioritizes_exact_then_inherited_over_global() -> None:
     scope = ProjectContextScope(
-        exact_project_id="tumor_api",
-        canonical_project_ids=("tumor_api", "zhenyuan-tumor-suite"),
-        memory_scope_ids=("tumor_api", "suite-legacy"),
-        inherited_project_ids=("zhenyuan-tumor-suite",),
+        exact_project_id="store_api",
+        canonical_project_ids=("store_api", "sample-store-suite"),
+        memory_scope_ids=("store_api", "suite-legacy"),
+        inherited_project_ids=("sample-store-suite",),
         selected_child_project_ids=(),
         scope_ids_by_project={
-            "tumor_api": ("tumor_api",),
-            "zhenyuan-tumor-suite": ("suite-legacy", "zhenyuan-tumor-suite"),
+            "store_api": ("store_api",),
+            "sample-store-suite": ("suite-legacy", "sample-store-suite"),
         },
     )
-    exact = Memory(title="Exact", content="x", scope_global=False, scope_projects=["tumor_api"])
+    exact = Memory(title="Exact", content="x", scope_global=False, scope_projects=["store_api"])
     inherited = Memory(
         title="Shared",
         content="x",

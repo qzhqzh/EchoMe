@@ -1,6 +1,6 @@
-"""A recorded household-network case exercises continuing work without live access.
+"""A synthetic household-network case exercises continuing work without live access.
 
-The values below are historical, non-secret observations. This test never probes
+The values below are fictional observations. This test never probes
 or changes a real network, and must not mark the current network as healthy.
 """
 
@@ -28,7 +28,7 @@ def _read_only_definition() -> dict:
             "If the host or checker is unavailable, report unknown and keep the last dated result."
         ],
         "execution_ref": None,
-        "source_refs": ["case-study:2026-10-04-home-network-v0.3"],
+        "source_refs": ["synthetic:network-lab-v1"],
     }
 
 
@@ -49,15 +49,15 @@ async def test_home_network_case_preserves_historical_evidence_and_pending_work(
     assert unavailable.json()["decision"] == "unavailable"
 
     historical_state = {
-        "source": "case-study:2026-10-04-home-network-v0.3",
+        "source": "synthetic:network-lab-v1",
         "source_timezone": "Asia/Shanghai",
         "historical": {
-            "wifi_download_mbps": [193.53, 250.65, 224.81, 288.58],
-            "wifi_upload_mbps": [51.70, 53.15, 52.64, 52.89],
-            "gateway_idle_samples": 600,
-            "gateway_idle_successes": 600,
-            "gateway_idle_p95_ms": 3,
-            "gateway_download_p95_ms": 63,
+            "wifi_download_mbps": [90.0, 110.0, 105.0, 95.0],
+            "wifi_upload_mbps": [20.0, 24.0, 22.0, 21.0],
+            "gateway_idle_samples": 120,
+            "gateway_idle_successes": 120,
+            "gateway_idle_p95_ms": 4,
+            "gateway_download_p95_ms": 35,
         },
         "acceptance": {
             "Q01": "investigating",
@@ -124,7 +124,7 @@ async def test_home_network_case_preserves_historical_evidence_and_pending_work(
             "outcome": "skipped",
             "observation": "unknown",
             "summary": "Historical record reviewed; the Windows host was not accessible for a fresh check.",
-            "evidence": ["case-study:2026-10-04-home-network-v0.3"],
+            "evidence": ["synthetic:network-lab-v1"],
             "next_check_at": next_check,
         },
     )
@@ -138,7 +138,7 @@ async def test_home_network_case_preserves_historical_evidence_and_pending_work(
         "scenarios/catalog/home-network-readonly/versions/1/publish",
         json={
             "validation_evidence": (
-                "2026-10-04 dated case: device state was read, a 600-sample low-load "
+                "2023-04-03 dated case: device state was read, a 120-sample low-load "
                 "gateway check was saved, and load samples were distinguished from "
                 "formal acceptance. Validates the read-only diagnostic steps only."
             )

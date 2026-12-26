@@ -70,10 +70,10 @@ async def test_registered_project_uses_owner_scopes_without_compiling_or_writing
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     memory, retrieval, policy = _stub_candidates(monkeypatch)
-    project = SimpleNamespace(id="owner/okbox", name="OKBOX")
+    project = SimpleNamespace(id="owner/demobox", name="DEMOBOX")
     resolution = SimpleNamespace(project=project)
     resolve = AsyncMock(side_effect=[HTTPException(404), resolution])
-    scopes = AsyncMock(return_value=[project.id, "legacy-okb"])
+    scopes = AsyncMock(return_value=[project.id, "legacy-dmb"])
     monkeypatch.setattr("app.services.context_discovery.resolve_project", resolve)
     monkeypatch.setattr("app.services.context_discovery.project_scope_ids", scopes)
     compiler = AsyncMock(side_effect=AssertionError("Discovery must not compile full context"))
@@ -84,8 +84,8 @@ async def test_registered_project_uses_owner_scopes_without_compiling_or_writing
     monkeypatch.setattr("app.api.context_runtime.discover_knowledge_refs", knowledge)
     session = _session()
     body = ContextDiscoveryRequest(
-        task="Upgrade OKBOX while preserving the customer database",
-        project_hint="/new/worktree", project_hints=["owner/okbox"],
+        task="Upgrade DEMOBOX while preserving the customer database",
+        project_hint="/new/worktree", project_hints=["owner/demobox"],
     )
 
     output = await get_context_discovery(body, session, OWNER)
@@ -103,7 +103,7 @@ async def test_registered_project_uses_owner_scopes_without_compiling_or_writing
     assert all(call.args[1] == OWNER for call in resolve.await_args_list)
     scopes.assert_awaited_once_with(session, OWNER, project.id)
     assert retrieval.await_args.kwargs["user_id"] == OWNER
-    assert retrieval.await_args.kwargs["project_scope_ids"] == [project.id, "legacy-okb"]
+    assert retrieval.await_args.kwargs["project_scope_ids"] == [project.id, "legacy-dmb"]
     assert retrieval.await_args.kwargs["global_only"] is False
     assert retrieval.await_args.kwargs["discovery"] is True
     assert knowledge.await_args.kwargs["user_id"] == OWNER
@@ -186,8 +186,8 @@ async def test_discovery_retrieval_sql_enforces_owner_global_project_and_exclusi
     session.execute.side_effect = [count_result, candidate_result]
 
     await retrieve_memories(
-        session, user_id=OWNER, query="OKBOX customer migration", limit=3,
-        project_scope_ids=["owner/okbox", "legacy-okb"], discovery=True, adaptive_limit=4,
+        session, user_id=OWNER, query="DEMOBOX customer migration", limit=3,
+        project_scope_ids=["owner/demobox", "legacy-dmb"], discovery=True, adaptive_limit=4,
     )
 
     # Both candidate counting and the actual retrieval must preserve the same
@@ -200,8 +200,8 @@ async def test_discovery_retrieval_sql_enforces_owner_global_project_and_exclusi
         assert "memories.scope_global IS true OR" in sql
         assert "memories.scope_projects @>" in sql
         assert re.search(r"NOT \(+memories.scope_exclude @>", sql)
-        assert values.count(["owner/okbox"]) == 2
-        assert values.count(["legacy-okb"]) == 2
+        assert values.count(["owner/demobox"]) == 2
+        assert values.count(["legacy-dmb"]) == 2
     _no_writes(session)
 
 

@@ -1,7 +1,6 @@
-"""A real recorded household-network case exercises the text-first scene workflow.
+"""Synthetic topology, timings and measurements for the text-first scene workflow.
 
-Historical evidence is imported only into this disposable integration schema. The
-test never contacts the household network or claims its diagnostic SOP is validated.
+This test only uses a disposable database and never contacts a real network.
 """
 
 import uuid
@@ -13,8 +12,8 @@ from app.core.jwt import create_access_token
 from app.main import app
 from app.models.user import User
 
-SOURCE = "case-study:2026-10-04-home-network-v0.3"
-EVIDENCE_AT = "2026-10-04T15:17:00+08:00"
+SOURCE = "synthetic:network-lab-v1"
+EVIDENCE_AT = "2023-04-03T09:00:00Z"
 
 
 async def _add(api, category: str, content: str, *, dated: bool = False):
@@ -37,20 +36,20 @@ async def test_home_network_knowledge_is_atomic_correctable_and_has_zero_sops(ap
         "scenarios/knowledge",
         json={
             "slug": "home-network",
-            "title": "柴泊新家园家庭网络",
+            "title": "示例实验室家庭网络",
             "summary": "家庭网络资料与下载慢排查；历史测量不代表当前状态。",
-            "aliases": ["家庭网络", "柴泊新家园网络"],
+            "aliases": ["家庭网络", "示例实验室网络"],
         },
     )
     assert created.status_code == 201, created.text
 
     facts = [
-        "电信网关 HN8145V 的管理地址为 192.168.1.1。",
-        "TP-Link TL-XDR3010 的 WAN 地址为 192.168.1.10。",
-        "TP-Link 家庭 LAN 网段为 192.168.0.0/24。",
-        "电脑通过 WLAN 2 连接 TP-Link 的 5 GHz Wi-Fi，使用 802.11ac、信道 40。",
-        "2026-10-04 检查时，TP-Link 的 IPv6 状态为关闭。",
-        "2026-10-04 检查时，TP-Link 未对这台电脑配置上下行限速。",
+        "模拟网关 GW-A 的管理地址为 192.0.2.1。",
+        "模拟路由器 AP-B 的 WAN 地址为 192.0.2.20。",
+        "AP-B 家庭 LAN 网段为 198.51.100.0/24。",
+        "模拟终端 C 通过测试接口连接 AP-B 的无线网络，使用信道 36。",
+        "2023-04-03 检查时，AP-B 的 IPv6 状态为关闭。",
+        "2023-04-03 检查时，AP-B 未对这台电脑配置上下行限速。",
     ]
     imported = await api.post(
         "scenarios/knowledge/home-network/entries/batch",
@@ -92,15 +91,15 @@ async def test_home_network_knowledge_is_atomic_correctable_and_has_zero_sops(ap
     )
     assert rejected_batch.status_code == 409
     for content in (
-        "四轮 Wi-Fi 下载测速为 193.53、250.65、224.81、288.58 Mbps。",
-        "同四轮上传测速范围为 51.70–53.15 Mbps。",
-        "一次低负载窗口中，到家庭路由器的探测 600/600 成功，P95 为 3 ms；仅该窗口满足 Q04。",
-        "一次短时下载负载中，本机到路由器的 P95 从 3 ms 升至 63 ms；下载阶段仅 16 个样本，未满足正式 60 秒验收。",
+        "四轮模拟下载速度为 90、110、105、95 Mbps。",
+        "同四轮模拟上传速度范围为 20–24 Mbps。",
+        "一次低负载窗口中，到家庭路由器的探测 120/120 成功，P95 为 4 ms；仅该窗口满足 Q04。",
+        "一次短时下载负载中，本机到路由器的 P95 从 4 ms 升至 35 ms；下载阶段仅 10 个样本，未满足正式 60 秒验收。",
     ):
         await _add(api, "observation", content, dated=True)
     for content in (
-        "测速时核对实际流量出口；FlClash TUN 开启不等于流量一定经过外部代理。",
-        "WireGuard 的 10.0.0.x 是辅助网络，不是家庭主路由地址。",
+        "测速时核对实际流量出口；虚拟接口 开启不等于流量一定经过外部代理。",
+        "模拟隧道的 203.0.113.0/24 是辅助网络，不是家庭主路由地址。",
         "Wi-Fi 协商速率不能当作实际下载吞吐。",
         "这份资料没有授权修改网络配置；执行变更前须单独确认。",
     ):
@@ -108,7 +107,7 @@ async def test_home_network_knowledge_is_atomic_correctable_and_has_zero_sops(ap
     work = await _add(
         api,
         "work",
-        "下载偏慢与负载延迟升高的根因未知。下一步做同机千兆有线对照；等待电脑接入 TP-Link LAN 口。",
+        "下载偏慢与负载延迟升高的根因未知。下一步做同机千兆有线对照；等待电脑接入 AP-B LAN 口。",
     )
 
     by_alias = await api.get("scenarios/knowledge/家庭网络")
@@ -170,7 +169,7 @@ async def test_home_network_knowledge_is_atomic_correctable_and_has_zero_sops(ap
         f"scenarios/knowledge/home-network/entries/{first['id']}",
         json={
             "expected_revision": first["revision"],
-            "content": "2026-10-04 核实时，电信网关 HN8145V 的管理地址为 192.168.1.1。",
+            "content": "2023-04-03 核实时，模拟网关 GW-A 的管理地址为 192.0.2.1。",
             "reason": "限定为来源资料核实时的地址，避免把历史配置说成永远不变。",
             "source_ref": SOURCE,
             "evidence_at": EVIDENCE_AT,
@@ -230,7 +229,7 @@ async def test_formal_sop_requires_repeat_evidence_and_revalidation_on_edit(api)
     )
     validations = [
         {
-            "executed_at": f"2026-10-0{day}T10:00:00+08:00",
+            "executed_at": f"2023-04-0{day}T10:00:00+08:00",
             "session_id": session,
             "conditions": "Disposable test host, fixed fixture input",
             "observed_result": "Fixture method returned the expected classification",

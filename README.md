@@ -11,11 +11,11 @@
 
 EchoMe 是一个面向 AI Agent 的**个人记忆与项目上下文层**。它统一保存工作习惯、技术偏好、项目文档、约束关系、历史决策和验证证据，让 Codex、Claude Code、Cursor 等客户端通过 MCP 获得一致、可追溯、可演进的上下文。
 
-当前稳定版本为 **v1.10.0**，包含 Trusted Context Policy、Sleep v2 和策略校准门禁；
+当前稳定版本为 **v1.11.0**，新增个人数字档案、独立知识工作台和本地记忆提案箱。
 生产策略默认仍保持 shadow，不会由 readiness 自动开启 enforce。
-当前源码 Alembic head 为 `022`。本机生产实例已在 2026-12-26 验证为 `021`，其他部署仍需通过 runtime health 核对迁移状态。
+当前源码 Alembic head 为 `022`。升级 Hub 前请备份数据库，升级后用 runtime health 核对迁移状态。
 
-主线新增[个人数字档案](docs/personal-archive.md)，支持在独立授权下从无项目的聊天、工作日志和文档查到原话、事件与后续更正。默认关闭。可先用[合成样本验收](docs/evals/archive-20261226.md)，无需接入私人资料。
+[个人数字档案](docs/personal-archive.md)，支持在独立授权下从无项目的聊天、工作日志和文档查到原话、事件与后续更正。默认关闭。可先用[合成样本验收](docs/evals/archive-20261226.md)，无需接入私人资料。
 
 ## 核心架构
 
@@ -213,7 +213,7 @@ echome sleep candidates
 
 Sleep apply 需要先提交并确认合法 JSON 预案，不会直接批量重写原始记忆。
 
-主线源码还提供[本地记忆提案箱](docs/memory-gate.md#本地记忆提案箱)，可在写入 Hub 前查看、更正或拒绝草稿。自动收集默认关闭，v1.10.0 发布包未包含此命令。
+CLI 还提供[本地记忆提案箱](docs/memory-gate.md#本地记忆提案箱)，可在写入 Hub 前查看、更正或拒绝草稿。自动收集默认关闭。
 
 ## 常用命令
 
@@ -232,12 +232,12 @@ Sleep apply 需要先提交并确认合法 JSON 预案，不会直接批量重�
 
 `echome push` / `echome pull` 保留为未来的文件式 local-vault 接口，当前会明确返回“未实现”，不会执行空同步并伪报成功。
 
-Web Console 的预构建静态文件也以 [`echome-web`](https://www.npmjs.com/package/echome-web) 发布到 npm。安装后部署 `node_modules/echome-web/dist/`，并将 `/api/` 反向代理到同版本 Hub；具体方式见 [Web README](web/README.md)。
+Web Console 的预构建静态文件见 [GitHub Releases](https://github.com/qzhqzh/EchoMe/releases)。[npm 上的版本](https://www.npmjs.com/package/echome-web)单独发布。安装后部署 `node_modules/echome-web/dist/`，并将 `/api/` 反向代理到同版本 Hub；具体方式见 [Web README](web/README.md)。
 
 ## 数据安全原则
 
 - PostgreSQL + pgvector 是唯一权威服务端数据层。
-- 数据库迁移采用 Alembic。本机已验证生产 schema revision 为 `021`，当前源码 Alembic head 为 `022`，后续迁移继续保持 additive-only。
+- 数据库迁移采用 Alembic。由 `021` 升至 `022` 新增五张空表和相关索引。不会自动复制历史数据或授予档案权限，详见[升级与恢复说明](docs/personal-archive.md)。
 - archived 和 deprecated 记忆不会作为当前有效事实参与默认检索。
 - Sleep、项目重关联和约束复核采用 `proposal → validate → apply`。
 - 原始记忆、制品版本、约束版本、事件和关系证据不被静默删除。

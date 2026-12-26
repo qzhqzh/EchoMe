@@ -12,19 +12,19 @@ from echome.core.hook_prompt import normalize_hook_prompt
     [
         '<in-app-browser-context source="ambient-ui-state">\n'
         "This block is automatically supplied ambient UI state.\n"
-        "# In app browser:\n- Current URL: https://bwm.example.test/login\n"
+        "# In app browser:\n- Current URL: https://portal.example.test/login\n"
         "</in-app-browser-context>",
         '<external_codex_apps_open_page>{"page_id":null}</external_codex_apps_open_page>',
         "<environment_context>\n<cwd>/workspace/unrelated</cwd>\n</environment_context>",
     ],
 )
 def test_known_ambient_is_removed_but_user_url_and_entities_remain(ambient: str) -> None:
-    task = "本项目是否有统一登录，我通过 http://192.168.124.2:18830/login 没有看到"
+    task = "检查门户的登录方式，入口为 http://192.0.2.20:8080/login"
     assert normalize_hook_prompt(ambient + "\n\n## My request:\n" + task) == task
 
 
 def test_multiple_ambient_blocks_leave_all_user_topics() -> None:
-    task = "更新 Runtime 和 Studio 安装包；保留 OSS 资源及 WDL 路径映射，不触发远程流水线。"
+    task = "更新编辑器和预览工具，保留外部资源与目录映射，跳过远程构建。"
     raw = (
         "<environment_context>project</environment_context>\n"
         "<in-app-browser-context>browser page context</in-app-browser-context>\n"
@@ -38,8 +38,8 @@ def test_question_reply_keeps_question_and_answer_but_not_client_ids() -> None:
         [
             {
                 "questionItemId": "CLIENT_ONLY_ID",
-                "question": "客户机当前部署版本和参考库目录是什么？",
-                "answer": "rc.8，CTAT/GRCh37/ctat_genome_lib_build_dir，保留历史数据",
+                "question": "测试环境的版本和素材库目录是什么？",
+                "answer": "rc.2，assets/demo/reference_set，保留示例数据",
             },
             {"question": "使用哪个入口？", "answer": "https://customer.example.test/"},
         ],
@@ -49,8 +49,8 @@ def test_question_reply_keeps_question_and_answer_but_not_client_ids() -> None:
         "<send_user_message_question_reply>\n" + body + "\n</send_user_message_question_reply>"
     )
     assert "CLIENT_ONLY_ID" not in result
-    assert "问题： 客户机当前部署版本和参考库目录是什么？" in result
-    assert "回答： rc.8，CTAT/GRCh37/ctat_genome_lib_build_dir，保留历史数据" in result
+    assert "问题： 测试环境的版本和素材库目录是什么？" in result
+    assert "回答： rc.2，assets/demo/reference_set，保留示例数据" in result
     assert "https://customer.example.test/" in result
 
 

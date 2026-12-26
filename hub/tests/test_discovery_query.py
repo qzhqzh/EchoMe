@@ -15,8 +15,8 @@ def test_specific_subject_beats_generic_download_or_schema_words() -> None:
     assert '文献' in discovery_query_tokens('我的文献下载是否正常，另外文献是全文还是摘要')
     assert '下载' not in discovery_query_tokens('我的文献下载是否正常，另外文献是全文还是摘要')
     assert '下载' in discovery_query_tokens('下载')
-    terms = discovery_query_tokens('当前 biomed 外显子总数在不同基因组版本的数据库字段怎么设计')
-    assert {'biomed', '外显子总数'} <= set(terms)
+    terms = discovery_query_tokens('当前 demoapp 外显子总数在不同基因组版本的数据库字段怎么设计')
+    assert {'demoapp', '外显子总数'} <= set(terms)
     assert not {'字段', '设计', '的是', '本的'}.intersection(terms)
 
 

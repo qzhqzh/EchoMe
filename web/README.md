@@ -4,10 +4,12 @@ The Vue console for EchoMe's personal memories and project context: authoring, r
 
 ## Install the deployable npm package
 
-`echome-web` contains the prebuilt static console. It is a deployable site, not a JavaScript API. Use a matching EchoMe Hub version (1.10.0 or newer) for the card library and conditional card editing.
+`echome-web` contains the prebuilt static console. It is a deployable site, not a JavaScript API. Use a matching EchoMe Hub. The knowledge workbench requires database revision 021 or later.
+
+Download the [v1.11.0 Web package](https://github.com/qzhqzh/EchoMe/releases/download/v1.11.0/echome-web-1.11.0.tgz) and verify its checksum against the release asset digest. Then run the following commands.
 
 ```bash
-npm install echome-web@1.10.0
+npm install ./echome-web-1.11.0.tgz
 mkdir -p /srv/echome-web
 cp -R node_modules/echome-web/dist/. /srv/echome-web/
 ```

@@ -1,6 +1,6 @@
 {
   "name": "echome-web",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Prebuilt EchoMe Web Console for static deployment",
   "license": "MIT",
   "repository": {
