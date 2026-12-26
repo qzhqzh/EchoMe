@@ -91,13 +91,14 @@ async def echome_search_summary(
     lightweight_count = len(items)
     semantic_count = 0
     fallback_used = False
-    if not items and query and offset == 0:
+    if not items and query and offset == 0 and status == "active":
         try:
             fallback = await client.search(
                 query=query,
                 memory_type=type,
                 project_id=project_id,
-                top_k=fetch_limit,
+                # List allows 50. Semantic search accepts at most 20 active rows.
+                top_k=min(fetch_limit, 20),
             )
             items = fallback.get("results", [])
             total = len(items)

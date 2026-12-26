@@ -12,6 +12,7 @@ from slowapi.errors import RateLimitExceeded
 
 from app.api import (
     admin,
+    archive,
     auth,
     context_outcomes,
     context_runtime,
@@ -80,6 +81,7 @@ app.add_middleware(
 # Register routers
 app.include_router(health.router)
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(archive.router, prefix="/api/v1")
 app.include_router(context_runtime.router, prefix="/api/v1")
 app.include_router(context_outcomes.router, prefix="/api/v1")
 app.include_router(memories.router, prefix="/api/v1")

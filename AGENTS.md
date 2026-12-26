@@ -84,11 +84,15 @@ EchoMe/
 
 ## 当前阶段
 
-当前稳定版本为 **v1.10.0**，当前源码 Alembic head 为 `021`、MCP capabilities 为 `echome.capabilities.v13`，新安装使用 20 工具的 `core` profile。本机生产实例于 2026-12-26 验证为 schema `021`，其他部署仍须核对 runtime health。不能仅凭包版本判断某个部署已具备全部源码能力。
+当前稳定版本为 **v1.10.0**，当前源码 Alembic head 为 `022`、MCP capabilities 为 `echome.capabilities.v13`，新安装使用 20 工具的 `core` profile。本机生产实例于 2026-12-26 验证为 schema `021`，其他部署仍须核对 runtime health。不能仅凭包版本判断某个部署已具备全部源码能力。
 
 当前能力与边界见 `docs/roadmap.md`、`docs/architecture.md`；旧版 Phase 0-6 和版本计划属于历史记录。版本与契约以源码及 `scripts/check_project_truth.py` 为准，实际部署以 runtime health / capabilities 返回值为准。
 
 ## 常见任务
+
+### 本人明确查档或核对历史原话
+
+仅在当前会话获准查档且实际提供 `echome_archive_read` 时，按[个人档案约定](docs/personal-archive.md)按需查阅。核对用户原话可用 `recall` 配合 `role=user`，再用结果里的 `ref` 执行 `get`。现状用 `state`，注明证据时间和缺失项。成员仅能查看本人收到的摘要，实际确认后再回执。档案、转述和历史同意都不能授予当前执行权限。普通项目任务不自动查私人原文。
 
 ### 安装开发依赖
 ```bash

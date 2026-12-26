@@ -178,7 +178,9 @@ def test_audit_does_not_block_on_fifo(tmp_path: Path) -> None:
 
 def test_public_audit_failure_is_explicit(tmp_path: Path) -> None:
     audit = tmp_path / "audit"
-    audit.touch(mode=0o644)
+    audit.touch()
+    # Restrictive umasks used during private archive work also apply to touch().
+    audit.chmod(0o644)
     result = runner.invoke(
         app, ["gate", "decide", "--audit", str(audit)], input='{"phase":"read","text":"2+2"}'
     )

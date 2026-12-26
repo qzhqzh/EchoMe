@@ -1,5 +1,7 @@
 # EchoMe MCP Server 规范
 
+专用 stdio 会话按独立身份选择性提供 `echome_archive_read` 和 `echome_archive_ack`，见[个人档案契约](personal-archive.md)。默认 core 仍为 20 个工具。共享 HTTP 服务不绑定档案凭据。
+
 源码新增 `echome_knowledge_read` / `echome_knowledge_write`，用于独立知识工作台的读取、版本化维护和审核提案。它们没有人工批准动作；完整说明见 [知识工作台契约](knowledge-workbench.md)。需要配套 schema `021` Hub，不能仅凭 MCP 包版本推断线上可用。
 
 ## 1. 概览
