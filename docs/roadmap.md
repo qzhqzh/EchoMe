@@ -1,6 +1,6 @@
 # EchoMe 开发路线图
 
-**本地新增，待发布**：知识工作台首版实现项目/问题、独立知识与关系、Page、证据、审核刷卡、实际成果与跨会话 MCP 复用。验收与已知边界见 [实施契约](knowledge-workbench.md)。
+**v1.10.0 之后的主线改进**包括知识工作台首版，覆盖项目/问题、独立知识与关系、Page、证据、审核刷卡、实际成果与跨会话 MCP 复用。验收与已知边界见 [实施契约](knowledge-workbench.md)。
 
 > v1.4、v1.7 和 v1.8 的历史记录分别见
 > [v1.4 实施计划](next-update-plan-2026-08.md)、
@@ -8,12 +8,12 @@
 > [v1.8 实施记录](next-version-plan-v1.8.md)。下方 Phase 0-6 保留原始设计，
 > 其中的未勾选项、命令和预计时间均不作为当前待办或使用说明。
 
-## 当前实际进度（2026-10-04）
+## 当前实际进度（2026-12-26）
 
-EchoMe 已进入 v1.9 发布后的维护与能力完善阶段。以下区分稳定发布、当前源码和运行中的部署：
+EchoMe 已进入 v1.10.0 发布后的维护与能力完善阶段。稳定包、主线源码和运行实例需要分别核对。
 
 - **当前稳定版本**：`echome v1.10.0`；版本记录见 [GitHub Releases](https://github.com/qzhqzh/EchoMe/releases)
-- **已验证本机生产 schema**：revision `020`（2026-10-04）；当前源码 Alembic head 为 `021`，其他部署须通过 runtime health 核实
+- **已验证本机生产 schema** 为 revision `021`（2026-12-26）。当前源码 Alembic head 为 `021`，其他部署须通过 runtime health 核实
 - **源码能力契约**：`echome.capabilities.v13`；新安装显式使用 `core` profile，共 20 个工具；未设置 profile 的历史客户端保留 `full`
 - **当前策略状态**：Context Policy 默认 shadow；readiness 只判断 canary 资格，不能自动开启 enforce
 - **Hub**：认证与多用户隔离、Memory CRUD/混合检索、项目身份与 workspace 组合、sync/render、review、market、admin、embedding 和 rate limit
@@ -27,7 +27,7 @@ EchoMe 已进入 v1.9 发布后的维护与能力完善阶段。以下区分稳�
 
 ## 当前能力边界与待办入口
 
-2026-09-22 开始的 [Memory Gate 试点](memory-gate.md)提供规则/Kev/Laya 的 shadow 判断与中文评测，以及 context 预算交付改进。客户端自动入口、隔离提案箱和自动写入尚未实现；开发顺序与验收条件见试点文档。
+[Memory Gate 试点](memory-gate.md)已有 Codex 轻量读取入口、可选模型判断和本地提案箱。草稿默认不采集，须人工确认版本和使用范围才能写入 Hub。自动发现已过滤会话工作日志，详见[真实任务回放](evals/discovery-20261226.md)。这些源码能力的可用性取决于各端实际安装和配置。
 
 本次 issue 复核、开发顺序与验收条件见 [开发优先级（2026-09-12）](development-priorities.md)；该文档记录本轮 9 项实现与验证结果，合并及发布状态以 GitHub 为准，部署状态需核对实际运行版本。
 

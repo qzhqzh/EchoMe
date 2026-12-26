@@ -1,6 +1,6 @@
 # EchoMe 记忆检索设计
 
-> 按 2026-10-25 当前源码校准。需要历史上下文时使用 `echome_context`；无需每次对话调用。summary-first 是 full profile 中的专业浏览流程。工具可用性以实际 capabilities 和 `tools/list` 为准。
+> 2026-12-26 更新了自动发现和向量检索说明。需要历史上下文时使用 `echome_context`。summary-first 是 full profile 中的专业浏览流程。工具可用性以实际 capabilities 和 `tools/list` 为准。
 
 ## 目标
 
@@ -39,6 +39,12 @@ EchoMe 的记忆会持续增长，尤其是项目级记忆、历史决策和工�
 引用发现采用保守词法匹配：多词任务中的 AI、模型等宽泛词不单独触发召回；优先标题/别名，正文需要连续的较长词组或邻近的独立词，避免长文中零散词汇制造命中。没有足够信号就返回空列表。这不保证语义相关或完整召回，精确枚举仍使用知识 Query。
 
 Memory search 与 personal context 使用共享的有界向量 + 词法召回，embedding 不可用时可降级为词法。项目 Context Compiler 还组合制品、约束、事件、派生视图以及图/时间证据；两者不能用同一个简单评分公式解释。详细参数和静态渲染区别见 [记忆模型](memory-model.md)。
+
+### 轻量发现与范围隔离
+
+通用知识引用查询在匹配前排除 `category=work` 且 `source_ref` 以 `paseo-echome:` 开头的人员与会话工作日志。保留普通工作项、显式整理的事实和指定场景读取。客户端应区分 `runtime.knowledge_lookup=unavailable` 和成功执行后没有引用的情况。
+
+记忆候选由 PostgreSQL 计算余弦距离，应用层合并受范围约束的向量与词法结果。两路都不传回未使用的向量列。自动发现默认取 3 条记忆，排查漏项时可向 `POST /api/v1/context/discovery` 传入 `limit=5`。这只增加记忆候选上限，知识引用有单独预算。详见[回放结果和选型依据](evals/discovery-20261226.md)。
 
 Codex 自动入口使用独立的只读 discovery 索引：先清理客户端附带文本，再用 cwd / 安全 Git origin 定位已登记项目，查询全局及匹配项目的记忆。它不编译完整项目约束；需要规则时依 `project_reference` 展开。自动去噪不修改显式 search/context 的召回，明确召回与强语义同义表达保留。验证需同时检查真实无关命中、已知有用引用及全文展开，不能把结果数量下降或 HTTP 成功当作实际收益。
 
