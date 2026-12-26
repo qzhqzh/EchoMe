@@ -84,7 +84,7 @@ echome hook remove
 - discovery 始终不记 run、不写记忆、不自动报 outcome。状态文件只保存哈希、版本、时间、决策/请求计数及本次处理耗时/输出字符数，不保存任务正文、卡片正文、Token 或完整聊天。`habit_failure` 和 `discovery_dropped` 分别记录可选习惯读取失败及输出未交付；计数可重叠。`last_execution.latency_ms` 不包含 Python 进程启动；缓存重置后的计数不能当作全天统计。
 - 适配器总预算 3.5 秒，Hook 上限 5 秒；模型单次预算 1.8 秒，无重试、不跟随重定向。模型不可用时，`assist` 对原本准备跳过的模糊任务保守尝试读取；如果总预算或 Hub 失败，本轮仍可能没有记忆，主任务继续。默认不调用任何模型。
 
-更新时先部署支持 discovery 的 Hub，再更新客户端。旧 Hub 返回 404 时客户端记 `discovery_not_supported` 并放行，不追加一次完整上下文请求；独立习惯读取仍可工作。源码修复及本地候选回放不等同于正在运行的 Hub/Hook 已更新。
+更新时先部署支持 discovery 的 Hub，再更新客户端。主线 Hook 请求 3 个常规名额，允许有独立证据时补充第 4 条记忆，详见[筛选规则](memory-retrieval.md#按证据调整记忆条数)。未升级的 discovery 接口忽略可选字段时，仍按 3 条上限交付。旧 Hub 返回 404 时客户端记 `discovery_not_supported` 并放行，不追加完整上下文请求，独立习惯读取仍可工作。源码和回放结果不能证明现场 Hub 或 Hook 已更新。
 
 可选模型使用 `ECHOME_HOOK_GATE_PROVIDER`、`ECHOME_HOOK_GATE_URL`、`ECHOME_HOOK_GATE_MODEL` 选择；凭据使用对应 provider 的独立环境变量，安装器不写入凭据。`ECHOME_HOOK_GATE_MODE` 有三个主要选项：
 

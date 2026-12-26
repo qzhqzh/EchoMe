@@ -91,6 +91,23 @@ def test_candidate_replay_uses_read_only_endpoint(
     result = json.loads(report.read_text())
     assert result["endpoint"] == "/api/v1/context/discovery"
     assert result["limit"] == 5
+    monkeypatch.setattr(sys, "argv", [*args, "--adaptive-limit", "4"])
+    with pytest.raises(SystemExit, match="2"):
+        main()
     monkeypatch.setattr(sys, "argv", [*args, "--endpoint", "/api/v1/context"])
     with pytest.raises(SystemExit, match="2"):
         main()
+
+
+def test_memory_negatives_ignore_degraded_runs_and_knowledge_only_hits() -> None:
+    row = {"expect_no_memory": True, "latency_ms": 1, "vector_available": True}
+    report = summarize(
+        [
+            {**row, "vector_available": False, "references": []},
+            {**row, "error": "adaptive_limit_not_acknowledged", "references": []},
+            {**row, "references": [{"collection": "knowledge_refs"}]},
+            {**row, "references": [{"collection": "memory_index"}]},
+        ]
+    )
+    assert report["expected_empty_memory_cases"] == 2
+    assert report["unexpected_memory_cases"] == 1

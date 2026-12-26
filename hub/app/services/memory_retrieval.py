@@ -20,6 +20,8 @@ from app.services.memory_scope import exclude_projects
 ACTIVE_MEMORY_STATUSES = ("active", "ai_review")
 DEFAULT_MIN_SOURCE_SCORE = 0.3
 DEFAULT_MIN_VECTOR_ONLY_SCORE = 0.5
+DISCOVERY_SEMANTIC_FLOOR = 0.6
+DISCOVERY_LOOKAHEAD = 5
 # Conversational scaffolding is not evidence that a memory concerns the task.
 _GENERIC_QUERY_TOKENS = {
     "我们",
@@ -221,6 +223,89 @@ def lexical_memory_similarity(
     )
 
 
+def _adaptive_selection(
+    ranked: list[RankedMemory],
+    *,
+    query: str,
+    tokens: set[str],
+    vectors: dict[uuid.UUID, tuple[Memory, float]],
+    vector_available: bool,
+    limit: int,
+    ceiling: int,
+) -> list[RankedMemory]:
+    """Spend extra slots only on corroborated matches from the existing pool."""
+    from app.services.discovery_query import discovery_named_terms
+
+    # Do not treat aliases inferred from a broad topic as literal identifiers.
+    lowered = query.lower()
+    direct = {term for term in tokens if _term_matches(term, lowered)}
+    names = {term for term in discovery_named_terms(query) if len(term) >= 3} & direct
+    identifiers = names | {term for term in direct if term.isdigit() and len(term) >= 3}
+    selected: list[RankedMemory] = []
+    topics: dict[str, set[str]] = {}
+    related_tags: dict[str, set[str]] = {}
+    most_specific: set[str] = set()
+    seen: set[tuple[str, str]] = set()
+    primary_count = 0
+    for item in ranked[: limit + DISCOVERY_LOOKAHEAD]:
+        if primary_count >= limit and (not topics or len(selected) >= ceiling):
+            break
+        memory = item.memory
+        protected = memory.is_core or memory.layer == "L0" or memory.type == "guardrail"
+        if not protected and (memory.superseded_by or memory.sleep_state == "superseded"):
+            continue
+        header = f"{memory.title} {' '.join(memory.tags or [])}".lower()
+        tags = {tag.lower() for tag in memory.tags or [] if tag and tag.lower() not in lowered}
+        matched = {term for term in names if _term_matches(term, header)}
+        similarity = vectors[memory.id][1] if memory.id in vectors else 0.0
+        key = (memory.title, memory.content)
+        if not protected and key in seen:
+            continue
+        if primary_count < limit:
+            primary_count += 1
+            # An incidental word in a global note is weak evidence when the
+            # requested identifier is absent. Preserve semantic paraphrases.
+            if (
+                vector_available and not protected and memory.scope_global
+                and not matched and similarity < DISCOVERY_SEMANTIC_FLOOR
+            ):
+                if names:
+                    # A literal device/issue number can tie the body to a task
+                    # even when it uses a different name for the application.
+                    text = header + " " + memory.content.lower()
+                    if not any(_term_matches(term, text) for term in identifiers):
+                        continue
+                elif not similarity and len(direct) > 1 and not any(
+                    len(term) >= 3 and _term_matches(term, header) for term in direct
+                ):
+                    continue
+            if len(matched) > len(most_specific):
+                most_specific = matched
+            for name in matched:
+                related_tags.setdefault(name, set()).update(tags)
+                topics.setdefault(name, set()).update(
+                    term for term in direct - names
+                    if term not in name and name not in term and _term_matches(term, header)
+                )
+        else:
+            # Do not fall back from a named subcomponent to the whole product
+            # just to spend a spare slot.
+            if not most_specific.issubset(matched) or similarity < DEFAULT_MIN_VECTOR_ONLY_SCORE:
+                continue
+            # Also require an independent tag linking the notes. A shared
+            # project name and an incidental body word are insufficient.
+            text = header + " " + memory.content.lower()
+            if not any(
+                _term_matches(term, text)
+                for name in matched if tags.intersection(related_tags.get(name, ()))
+                for term in topics.get(name, ())
+            ):
+                continue
+        selected.append(item)
+        seen.add(key)
+    return selected
+
+
 async def retrieve_memories(
     session: AsyncSession,
     *,
@@ -236,6 +321,7 @@ async def retrieve_memories(
     project_scope_ids: list[str] | None = None,
     embedding_timeout_seconds: float = 3.0,
     discovery: bool = False,
+    adaptive_limit: int | None = None,
 ) -> MemoryRetrievalResult:
     """Combine bounded recall with conservative admission of unsupported vector hits.
 
@@ -282,7 +368,7 @@ async def retrieve_memories(
         # Automatic delivery needs stronger semantic evidence than optional
         # broad/manual recall. Keep the semantic channel for paraphrases, and
         # never apply this threshold to explicit search/context requests.
-        min_vector_only_score = max(min_vector_only_score, 0.6)
+        min_vector_only_score = max(min_vector_only_score, DISCOVERY_SEMANTIC_FLOOR)
 
     vector_scores: dict[uuid.UUID, tuple[Memory, float]] = {}
     sensitive_query = bool(find_sensitive_content(query))
@@ -397,6 +483,11 @@ async def retrieve_memories(
         reverse=True,
     )
     selected = ranked[:limit]
+    if discovery and adaptive_limit is not None:
+        selected = _adaptive_selection(
+            ranked, query=query, tokens=query_tokens, vectors=vector_scores,
+            vector_available=query_embedding is not None, limit=limit, ceiling=adaptive_limit,
+        )
     return MemoryRetrievalResult(
         items=selected,
         total_candidates=total_candidates,

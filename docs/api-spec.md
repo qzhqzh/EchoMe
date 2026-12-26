@@ -563,6 +563,8 @@ view 只使用旧的 artifact-ID freshness 契约；新客户端应使用 Reflec
 
 `POST /context/discovery` 接受 `task`（1–4,000 字符）、可选 `project_hint` / `project_hints`（最多 4 个）、`limit`（默认 3，最多 5）和 `max_output_tokens`（默认 10,000，UTF-8 字节上界）。返回 `echome.context.v1`、`view=discovery`、`memory_index`、`knowledge_refs`、`project_resolution`；已解析项目还返回 `project_reference`。条目均需展开，不能作为完整规则包。未知或歧义项目退回全局个人记忆，不创建项目或别名。此接口始终只读、不写 run/feedback/outcome，低相关结果允许为空，不影响显式检索。
 
+自动发现支持可选的 `adaptive_limit`，取值为 `limit` 到 5 之间的整数。省略时沿用原候选选择。提供时，`limit` 是常规名额，`adaptive_limit` 是包含补充记忆在内的总上限。只有通过额外关联检查才会使用补充名额。服务端在自动模式返回 `runtime.adaptive_limit`。识别为显式回忆的请求仍使用原 `limit`，不扩充或收紧。旧 Hub 可忽略该可选字段，调用方不能依靠 HTTP 200 判断是否已启用。
+
 `POST /context` 支持 `task`、`project_hint`、`project_hints`、`changed_paths`、`mode`、`token_budget`、
 `limit`、`as_of`、`valid_at`、`request_id`、`client`、`client_version` 和 `policy_mode`。`mode=auto`
 在有项目提示时解析 canonical project；没有项目提示时走 bounded personal memory route。

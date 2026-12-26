@@ -10,6 +10,8 @@ import pytest
 from app.models.memory import Memory
 from app.schemas.retrieval_debug import RetrievalLogCreate
 from app.services.memory_retrieval import (
+    RankedMemory,
+    _adaptive_selection,
     lexical_memory_similarity,
     memory_query_tokens,
     retrieve_memories,
@@ -48,6 +50,97 @@ def _count_result(total: int) -> MagicMock:
     result = MagicMock()
     result.scalar_one.return_value = total
     return result
+
+
+def _adapt(
+    query: str, items: list[tuple[Memory, float]], limit: int, ceiling: int,
+    *, vector_available: bool = True,
+) -> list[Memory]:
+    from app.services.discovery_query import discovery_query_tokens
+
+    selected = _adaptive_selection(
+        [RankedMemory(m, score) for m, score in items],
+        query=query, tokens=set(discovery_query_tokens(query)),
+        vectors={m.id: (m, score) for m, score in items if score and vector_available},
+        vector_available=vector_available, limit=limit, ceiling=ceiling,
+    )
+    return [item.memory for item in selected]
+
+
+def test_related_note_needs_the_same_identifier_and_a_second_heading_signal() -> None:
+    primary = _memory("Atlas 证书轮换", "证书过期策略", tags=["tls"])
+    off_topic = _memory("Atlas 图标", "本地调色", tags=["tls"])
+    other_name = _memory("AtlasPro 证书", "证书申请", tags=["tls"])
+    weak = _memory("Atlas 证书备份", "轮换步骤", tags=["tls"])
+    unrelated = _memory("Atlas 网页", "证书提示", tags=["atlas"])
+    related = _memory("Atlas 文件位置", "证书放在独立目录", tags=["TLS"])
+    rows = [
+        (primary, 0.8), (off_topic, 0.7), (other_name, 0.65),
+        (weak, 0.4), (unrelated, 0.59), (related, 0.56),
+    ]
+    assert _adapt("Atlas 证书轮换时图标在哪里", rows, 1, 2) == [primary, related]
+    assert _adapt("Atlas 证书轮换", rows, 1, 1) == [primary]
+    assert _adapt("Atlas", rows, 1, 2) == [primary]
+    assert _adapt("Atlas 证书", rows, 1, 2, vector_available=False) == [primary]
+
+
+def test_weak_global_matches_respect_identifiers_and_keep_protected_evidence() -> None:
+    wrong = _memory("设备同步", "端口 72440")
+    number = _memory("设备同步", "编号 244 的证书")
+    local = _memory("设备同步", "项目专用")
+    local.scope_global = False
+    mandatory = _memory("设备同步", "不可覆盖")
+    mandatory.type = "guardrail"
+    core = _memory("设备同步", "首要事项")
+    core.is_core = True
+    rows = [(m, 0.54) for m in (wrong, number, local, mandatory, core)]
+    assert _adapt("Orbit 对接设备 244", rows, 5, 5) == [number, local, mandatory, core]
+    assert _adapt("Orbit 对接设备 244", rows[:1], 1, 1, vector_available=False) == [wrong]
+    assert _adapt("Orbit 对接设备 244", [(wrong, 0.69)], 1, 1) == [wrong]
+
+
+def test_extra_requires_the_specific_component_even_when_tags_match() -> None:
+    primary = _memory("Atlas Relay 证书", "当前版本", tags=["transport"])
+    wrong = _memory("Atlas Portal 证书", "其他组件", tags=["transport"])
+    related = _memory("Atlas Relay 轮换", "证书更新", tags=["transport"])
+    rows = [(primary, 0.8), (wrong, 0.7), (related, 0.6)]
+    assert _adapt("Atlas Relay 证书", rows, 1, 2) == [primary, related]
+
+
+def test_adaptive_evidence_does_not_reinstate_superseded_or_repeated_records() -> None:
+    old = _memory("Atlas 证书", "废弃的路径")
+    old.superseded_by = uuid.uuid4()
+    inactive = _memory("Atlas 证书", "更早的路径")
+    inactive.sleep_state = "superseded"
+    current = _memory("Atlas 证书", "现行路径")
+    duplicate = _memory(current.title, current.content)
+    distinct = _memory(current.title, "备份路径")
+    rows = [(m, 0.7) for m in (old, inactive, current, duplicate, distinct)]
+    assert _adapt("Atlas 证书", rows, 3, 4) == [current, distinct]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("discovery", "adaptive_limit", "expected_count"), [(True, 2, 2), (True, None, 1), (False, 2, 1)]
+)
+async def test_adaptive_selection_reuses_bounded_candidates_only_for_automatic_requests(
+    discovery: bool, adaptive_limit: int | None, expected_count: int
+) -> None:
+    primary = _memory("Atlas 证书", "轮换规则", tags=["tls"])
+    extra = _memory("Atlas 路径", "证书位置", tags=["tls"])
+    session = AsyncMock()
+    session.execute = AsyncMock(side_effect=[
+        _count_result(2), [(primary, 0.2), (extra, 0.44)], _scalar_result([]),
+    ])
+    with patch("app.services.memory_retrieval.get_embedding", return_value=[0.1] * 1024) as embed:
+        result = await retrieve_memories(
+            session, user_id="user", query="Atlas 证书", limit=1,
+            discovery=discovery, adaptive_limit=adaptive_limit,
+        )
+    assert [r.memory.id for r in result.items] == [primary.id, extra.id][:expected_count]
+    assert result.trace["selected_count"] == expected_count
+    assert session.execute.await_count == 3
+    embed.assert_awaited_once()
 
 
 def test_query_tokenization_is_bounded_for_long_agent_tasks() -> None:

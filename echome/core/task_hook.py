@@ -32,6 +32,8 @@ from echome.core.memory_gate import (
 
 MAX_INPUT_BYTES = 65536
 MAX_OUTPUT_CHARS = 6000
+DISCOVERY_LIMIT = 3
+ADAPTIVE_LIMIT = 4
 SESSION_TTL = 3600
 FAILURE_BACKOFF = 60
 EMPTY_RESULT_TTL = 60
@@ -208,6 +210,13 @@ def _context_index(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _hook_output(pack: dict[str, Any]) -> dict[str, Any]:
     text = _NOTICE + json.dumps(pack, ensure_ascii=False, separators=(",", ":"))
+    if len(text) > MAX_OUTPUT_CHARS:
+        discovery = pack.get("discovery", {})
+        memories = discovery.get("memory_index", [])
+        if len(memories) > DISCOVERY_LIMIT:
+            # Drop only the optional tail, keeping whole knowledge and habit cards.
+            compact = {**discovery, "memory_index": memories[:DISCOVERY_LIMIT]}
+            return _hook_output({**pack, "discovery": compact})
     if len(text) > MAX_OUTPUT_CHARS or contains_sensitive_input(text):
         return {}
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}
@@ -383,7 +392,8 @@ async def _process(
                         "project_hint": cwd,
                         "project_hints": local_project_hints(cwd),
                         "max_output_tokens": 10000,
-                        "limit": 3,
+                        "limit": DISCOVERY_LIMIT,
+                        "adaptive_limit": ADAPTIVE_LIMIT,
                     },
                 )
                 discovery = _context_index(result)

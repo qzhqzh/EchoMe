@@ -15,7 +15,17 @@ class ContextDiscoveryRequest(BaseModel):
         default_factory=list, max_length=4,
     )
     limit: int = Field(3, ge=1, le=5)
+    adaptive_limit: int | None = Field(
+        None, ge=1, le=5,
+        description="Opt in to automatic evidence filtering and set a ceiling for related memories.",
+    )
     max_output_tokens: int = Field(10000, ge=1000, le=20000)
+
+    @model_validator(mode="after")
+    def validate_adaptive_limit(self) -> "ContextDiscoveryRequest":
+        if self.adaptive_limit is not None and self.adaptive_limit < self.limit:
+            raise ValueError("adaptive_limit must be at least limit")
+        return self
 
 
 class UnifiedContextRequest(BaseModel):

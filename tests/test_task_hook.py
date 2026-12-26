@@ -141,7 +141,8 @@ async def test_first_web_task_injects_full_habit_and_explicit_discovery_index(
     body = json.loads(requests[1].content)
     assert body["project_hint"] == str(tmp_path)
     assert body["project_hints"] == []
-    assert body["limit"] <= 3
+    assert body["limit"] == 3
+    assert body["adaptive_limit"] == 4
     assert not {"record_run", "mode", "output_mode", "token_budget"} & body.keys()
     assert requests[0].url.params["tags"] == "card:habit"
     assert requests[0].url.params["status"] == "active"
@@ -507,6 +508,23 @@ async def test_sensitive_and_invalid_events_do_not_make_requests(
         == {}
     )
     assert requests == []
+
+
+def test_optional_tail_never_displaces_primary_references_or_habit_cards() -> None:
+    primary = [{"id": str(i), "warning": "review"} for i in range(3)]
+    extra = {"id": "4", "warning": "long" * MAX_OUTPUT_CHARS}
+    pack = {
+        "habit_cards": [habit()],
+        "discovery": {
+            "memory_index": [*primary, extra],
+            "knowledge_refs": [{"id": "knowledge", "warning": "conflict"}],
+        },
+    }
+    delivered = unpack(task_hook._hook_output(pack))
+    assert delivered["habit_cards"] == [habit()]
+    assert delivered["discovery"]["memory_index"] == primary
+    assert delivered["discovery"]["knowledge_refs"][0]["warning"] == "conflict"
+    assert len(pack["discovery"]["memory_index"]) == 4
 
 
 @pytest.mark.asyncio

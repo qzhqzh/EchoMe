@@ -41,6 +41,7 @@ async def build_discovery(
     scope_ids = await project_scope_ids(session, user_id, project.id) if project else None
     retrieval = await retrieve_memories(
         session, user_id=user_id, query=body.task, limit=body.limit,
+        adaptive_limit=body.adaptive_limit,
         global_only=project is None, project_scope_ids=scope_ids,
         embedding_timeout_seconds=1.2, discovery=not explicit_recall_requested(body.task),
     )
